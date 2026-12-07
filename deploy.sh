@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+UUID="dynamic-island@desktop"
+SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+EXT_DIR="${HOME}/.local/share/gnome-shell/extensions/${UUID}"
+FILES=(extension.js helpers.js stylesheet.css metadata.json)
+
+usage() {
+    cat <<EOF
+Usage: ./deploy.sh [--link | --copy | --zip | --uninstall]
+  --link       Symlink this folder into GNOME Shell extensions (default, live dev)
+  --copy       Copy extension files into ~/.local/share/gnome-shell/extensions/
+  --zip        Package a distributable ${UUID}.shell-extension.zip
+  --uninstall  Disable and remove the extension
+EOF
+}
+
+validate() {
+    if command -v node >/dev/null 2>&1; then
+        node --check "${SRC_DIR}/helpers.js"
+        node --check "${SRC_DIR}/extension.js"
+        node "${SRC_DIR}/test_helpers.js"
+    fi
+}
+
+reload_shell() {
+    if ! command -v gnome-extensions >/dev/null 2>&1; then
+        echo "Installed to ${EXT_DIR}. Enable '${UUID}' in GNOME Extensions."
+        return
+    fi
+    gnome-extensions enable "${UUID}" 2>/dev/null || true
+
+    if [[ "${XDG_SESSION_TYPE:-}" == "x11" ]]; then
+        if command -v busctl >/dev/null 2>&1; then
+            local eval_out
+            eval_out="$(busctl --user call org.gnome.Shell /org/gnome/Shell org.gnome.Shell Eval s 'Meta.restart("Reloading Dynamic Island")' 2>/dev/null || true)"
+            if [[ "${eval_out}" == "bs true "* ]]; then
+                echo "Deployed and reloaded ${UUID}."
+                return
+            fi
+        fi
+        if command -v killall >/dev/null 2>&1 && pgrep -x gnome-shell >/dev/null 2>&1; then
+            echo "Reloading GNOME Shell (X11 SIGQUIT)..."
+            killall -3 gnome-shell
+            sleep 2
+            echo "Deployed and reloaded ${UUID}."
+            return
+        fi
+    fi
+    echo "Deployed ${UUID}."
+    echo "To activate changes: press Alt+F2 -> type 'r' -> Enter (X11), or log out and back in (Wayland)."
+}
+
+MODE="${1:---link}"
+case "${MODE}" in
+    --help|-h)
+        usage
+        exit 0
+        ;;
+    --uninstall)
+        gnome-extensions disable "${UUID}" 2>/dev/null || true
+        rm -rf "${EXT_DIR}"
+        echo "Removed ${UUID}."
+        exit 0
+        ;;
+    --zip)
+        validate
+        OUT="${SRC_DIR}/${UUID}.shell-extension.zip"
+        rm -f "${OUT}"
+        if command -v zip >/dev/null 2>&1; then
+            (cd "${SRC_DIR}" && zip -q "${OUT}" "${FILES[@]}")
+        else
+            python3 -c "import zipfile, os; z=zipfile.ZipFile('${OUT}','w'); [z.write(os.path.join('${SRC_DIR}',f), f) for f in ['extension.js','helpers.js','stylesheet.css','metadata.json']]; z.close()"
+        fi
+        echo "Built package: ${OUT}"
+        exit 0
+        ;;
+    --copy)
+        validate
+        mkdir -p "$(dirname "${EXT_DIR}")"
+        rm -rf "${EXT_DIR}"
+        mkdir -p "${EXT_DIR}"
+        for f in "${FILES[@]}"; do
+            cp "${SRC_DIR}/${f}" "${EXT_DIR}/${f}"
+        done
+        reload_shell
+        ;;
+    --link)
+        validate
+        mkdir -p "$(dirname "${EXT_DIR}")"
+        if [[ -L "${EXT_DIR}" ]]; then
+            ln -sfn "${SRC_DIR}" "${EXT_DIR}"
+        elif [[ -e "${EXT_DIR}" ]]; then
+            rm -rf "${EXT_DIR}"
+            ln -s "${SRC_DIR}" "${EXT_DIR}"
+        else
+            ln -s "${SRC_DIR}" "${EXT_DIR}"
+        fi
+        reload_shell
+        ;;
+    *)
+        usage
+        exit 1
+        ;;
+esac

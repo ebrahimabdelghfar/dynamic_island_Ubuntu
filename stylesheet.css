@@ -1,0 +1,543 @@
+/* Top bar: wallpaper shows through, soft scrim keeps side items legible. */
+#panel.di-panel {
+  height: 36px;
+  background-color: transparent;
+  background-gradient-direction: vertical;
+  background-gradient-start: rgba(0, 0, 0, 0.45);
+  background-gradient-end: rgba(0, 0, 0, 0);
+}
+
+.di-island-root { color: #ffffff; }
+
+/* Capsule background is rendered on the GPU by PillEffect in extension.js. */
+.di-pill { background-color: #000000; }
+
+.di-dim { color: rgba(235, 240, 248, 0.62); }
+
+.di-clock {
+  font-weight: bold;
+  font-size: 12.5px;
+  font-feature-settings: "tnum";
+}
+
+.di-date {
+  font-size: 12px;
+  font-feature-settings: "tnum";
+}
+
+/* ---- compact views ---- */
+.di-idle {
+  height: 30px;
+  padding: 0 16px;
+  spacing: 10px;
+}
+
+.di-eyes {
+  spacing: 5px;
+  padding: 0 4px;
+}
+.di-eye {
+  width: 9px;
+  height: 11px;
+  border-radius: 5px;
+  background-color: #f8fafc;
+}
+.di-pupil {
+  width: 5px;
+  height: 5px;
+  border-radius: 3px;
+  background-color: #090b10;
+}
+
+.di-pill-timer {
+  font-size: 11px;
+  font-weight: bold;
+  font-feature-settings: "tnum";
+  color: #34c759;
+  background-color: rgba(52, 199, 89, 0.16);
+  border: 1px solid rgba(52, 199, 89, 0.32);
+  border-radius: 99px;
+  padding: 1px 7px;
+}
+
+.di-privacy-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+  background-color: #f59e0b;
+}
+
+.di-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background-color: #38bdf8;
+}
+
+.di-media {
+  height: 30px;
+  padding: 0 14px 0 6px;
+  spacing: 10px;
+}
+.di-art-small {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background-color: rgba(255, 255, 255, 0.1);
+  background-size: cover;
+}
+.di-media-compact-title {
+  font-weight: bold;
+  font-size: 12.5px;
+  max-width: 170px;
+}
+
+/* ---- waveform ---- */
+.di-bars { spacing: 2px; }
+.di-bar {
+  width: 3px;
+  height: 15px;
+  border-radius: 2px;
+  background-color: #f472b6;
+}
+
+/* ---- expanded Nova Hub (matches Nova Island capsule proportions) ---- */
+.di-hub {
+  width: 548px;
+  padding: 14px 18px 16px;
+  spacing: 14px;
+}
+
+.di-hub-header {
+  spacing: 10px;
+}
+
+.di-status-pill {
+  padding: 4px 11px;
+  spacing: 6px;
+  border-radius: 99px;
+  background-color: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+.di-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+  background-color: #38bdf8;
+}
+.di-status-text {
+  font-size: 11.5px;
+  font-weight: bold;
+  color: rgba(248, 250, 252, 0.92);
+  max-width: 96px;
+}
+
+/* Segmented tab capsule */
+.di-tabs {
+  padding: 3px;
+  spacing: 2px;
+  border-radius: 99px;
+  background-color: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+.di-tab {
+  padding: 5px 9px;
+  border-radius: 99px;
+  color: rgba(235, 240, 248, 0.68);
+  transition-duration: 120ms;
+}
+.di-tab:hover {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+.di-tab.di-tab-active {
+  padding: 5px 12px;
+  background-color: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+.di-tab-inner { spacing: 5px; }
+.di-tab-icon { icon-size: 14px; }
+.di-tab-label {
+  font-size: 11.5px;
+  font-weight: bold;
+}
+.di-tab-badge {
+  width: 5px;
+  height: 5px;
+  border-radius: 3px;
+  background-color: #f472b6;
+}
+
+/* Header right: clock stack + pin + close */
+.di-hub-right { spacing: 6px; }
+.di-hub-clock-btn {
+  padding: 2px 6px;
+  border-radius: 8px;
+  transition-duration: 120ms;
+}
+.di-hub-clock-btn:hover { background-color: rgba(255, 255, 255, 0.08); }
+.di-hub-clock-stack { spacing: 0px; }
+.di-hub-time {
+  font-weight: bold;
+  font-size: 12.5px;
+  font-feature-settings: "tnum";
+}
+.di-hub-date {
+  font-size: 10px;
+  font-feature-settings: "tnum";
+}
+
+.di-icon-btn {
+  padding: 5px;
+  border-radius: 99px;
+  color: rgba(235, 240, 248, 0.65);
+  transition-duration: 120ms;
+}
+.di-icon-btn:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+.di-icon-btn.di-icon-btn-active {
+  background-color: rgba(56, 189, 248, 0.22);
+  color: #38bdf8;
+}
+.di-mini-icon { icon-size: 13px; }
+
+.di-hub-body {
+  min-height: 112px;
+}
+
+/* ---- Tab 1: Music ---- */
+.di-tab-music { spacing: 18px; padding: 2px 4px; }
+.di-art-wrap { width: 92px; height: 92px; }
+.di-art-big {
+  width: 92px;
+  height: 92px;
+  border-radius: 18px;
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background-size: cover;
+}
+.di-music-col { spacing: 8px; }
+.di-music-top { spacing: 12px; }
+.di-music-meta { spacing: 2px; }
+.di-title {
+  font-weight: bold;
+  font-size: 16px;
+}
+.di-byline { spacing: 6px; }
+.di-player-badge { icon-size: 14px; }
+.di-sub { font-size: 12.5px; }
+
+.di-progress { spacing: 10px; }
+.di-time {
+  font-size: 11px;
+  font-weight: bold;
+  font-feature-settings: "tnum";
+  min-width: 34px;
+}
+.di-seek-hit { padding: 7px 0; }
+.di-seek-track {
+  height: 4px;
+  border-radius: 2px;
+  background-color: rgba(255, 255, 255, 0.18);
+}
+.di-seek-fill {
+  height: 4px;
+  border-radius: 2px;
+  background-color: #ffffff;
+}
+
+.di-music-bottom { spacing: 14px; }
+.di-controls { spacing: 16px; }
+.di-ctl {
+  padding: 7px;
+  border-radius: 99px;
+  color: #ffffff;
+  transition-duration: 120ms;
+}
+.di-ctl:hover { background-color: rgba(255, 255, 255, 0.12); }
+.di-ctl:active { background-color: rgba(255, 255, 255, 0.22); }
+.di-ctl:insensitive { color: rgba(235, 240, 248, 0.28); }
+.di-ctl StIcon { icon-size: 18px; }
+.di-ctl.di-play {
+  padding: 10px;
+  background-color: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.di-ctl.di-play:hover { background-color: rgba(255, 255, 255, 0.24); }
+.di-ctl.di-play StIcon { icon-size: 20px; }
+
+/* Inline volume slider in Music tab */
+.di-vol-box { spacing: 7px; }
+.di-vol-btn {
+  padding: 4px;
+  border-radius: 99px;
+  color: rgba(235, 240, 248, 0.85);
+  transition-duration: 120ms;
+}
+.di-vol-btn:hover { background-color: rgba(255, 255, 255, 0.12); }
+.di-vol-icon { icon-size: 15px; }
+.di-vol-hit { padding: 8px 0; }
+.di-vol-track {
+  width: 84px;
+  height: 4px;
+  border-radius: 2px;
+  background-color: rgba(255, 255, 255, 0.20);
+}
+.di-vol-fill {
+  height: 4px;
+  border-radius: 2px;
+  background-color: #ffffff;
+}
+.di-vol-pct {
+  font-size: 11px;
+  font-weight: bold;
+  font-feature-settings: "tnum";
+  min-width: 32px;
+}
+
+/* ---- Tab 2: Apps Launcher ---- */
+.di-tab-apps { padding: 6px 2px; }
+.di-apps-row { spacing: 8px; }
+.di-app-tile {
+  padding: 10px 6px 8px;
+  border-radius: 14px;
+  background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition-duration: 120ms;
+}
+.di-app-tile:hover {
+  background-color: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+.di-app-tile:active { background-color: rgba(255, 255, 255, 0.22); }
+.di-app-tile-inner { spacing: 6px; }
+.di-app-icon { icon-size: 36px; }
+.di-app-name {
+  font-size: 11px;
+  font-weight: bold;
+  color: rgba(248, 250, 252, 0.9);
+  max-width: 62px;
+}
+.di-empty { font-size: 12.5px; padding: 24px 0; }
+
+/* ---- Tab 3: Shelf (Clipboard + Downloads) ---- */
+.di-tab-shelf { spacing: 12px; }
+.di-shelf-col {
+  padding: 8px 10px;
+  spacing: 6px;
+  border-radius: 14px;
+  background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.di-shelf-hdr { spacing: 6px; }
+.di-shelf-hdr-icon { icon-size: 13px; color: #38bdf8; }
+.di-shelf-title {
+  font-size: 11.5px;
+  font-weight: bold;
+  color: rgba(248, 250, 252, 0.9);
+}
+.di-link-btn {
+  padding: 1px 7px;
+  border-radius: 99px;
+  background-color: rgba(255, 255, 255, 0.08);
+  transition-duration: 120ms;
+}
+.di-link-btn:hover { background-color: rgba(255, 255, 255, 0.16); }
+.di-link-text { font-size: 10.5px; font-weight: bold; color: #38bdf8; }
+
+.di-shelf-list { spacing: 3px; }
+.di-shelf-empty { font-size: 11.5px; padding: 14px 4px; }
+.di-shelf-item {
+  padding: 4px 6px;
+  border-radius: 8px;
+  transition-duration: 120ms;
+}
+.di-shelf-item:hover { background-color: rgba(255, 255, 255, 0.11); }
+.di-shelf-item-inner { spacing: 7px; }
+.di-shelf-item-icon { icon-size: 13px; color: rgba(235, 240, 248, 0.72); }
+.di-mini-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+.di-shelf-item-text {
+  font-size: 11.5px;
+  max-width: 165px;
+}
+.di-shelf-item-meta {
+  font-size: 10px;
+  font-feature-settings: "tnum";
+}
+
+/* ---- Tab 4: Focus Timer & Wellness ---- */
+.di-tab-focus { spacing: 14px; padding: 6px 4px 2px; }
+.di-focus-row { spacing: 16px; }
+.di-focus-left { spacing: 2px; }
+.di-focus-time {
+  font-size: 36px;
+  font-weight: bold;
+  font-feature-settings: "tnum";
+}
+.di-focus-sub { font-size: 12px; }
+.di-focus-right { spacing: 8px; }
+.di-chip-row { spacing: 6px; }
+
+.di-chip {
+  padding: 5px 11px;
+  border-radius: 99px;
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  transition-duration: 120ms;
+}
+.di-chip:hover { background-color: rgba(255, 255, 255, 0.16); }
+.di-chip.di-chip-active {
+  background-color: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.48);
+  color: #38bdf8;
+}
+.di-chip-text { font-size: 11.5px; font-weight: bold; }
+
+.di-primary-btn {
+  padding: 6px 15px;
+  border-radius: 99px;
+  background-color: #ffffff;
+  color: #090b10;
+  transition-duration: 120ms;
+}
+.di-primary-btn:hover { background-color: #e2e8f0; }
+.di-primary-btn-text { font-size: 12px; font-weight: bold; color: #090b10; }
+
+.di-focus-track {
+  height: 4px;
+  border-radius: 2px;
+  background-color: rgba(255, 255, 255, 0.14);
+}
+.di-focus-fill {
+  height: 4px;
+  border-radius: 2px;
+  background-color: #34c759;
+}
+
+/* ---- Tab 5: System & Themes ---- */
+.di-tab-system { spacing: 12px; padding: 4px 2px; }
+.di-stats-row { spacing: 6px; }
+.di-stat-card {
+  padding: 8px 10px;
+  spacing: 2px;
+  border-radius: 12px;
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+.di-stat-key { font-size: 10.5px; font-weight: bold; }
+.di-stat-val {
+  font-size: 13.5px;
+  font-weight: bold;
+  font-feature-settings: "tnum";
+}
+
+.di-theme-row { spacing: 4px; }
+.di-theme-btn {
+  padding: 4px 6px;
+  border-radius: 99px;
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  transition-duration: 120ms;
+}
+.di-theme-btn:hover { background-color: rgba(255, 255, 255, 0.15); }
+.di-theme-btn.di-theme-active {
+  background-color: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+.di-theme-inner { spacing: 4px; }
+.di-theme-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  border: 1px solid #ffffff;
+}
+.di-theme-lbl { font-size: 10.5px; font-weight: bold; }
+
+/* ---- Smart Context Pill (clipboard math/color/URL, downloads, privacy, focus done) ---- */
+.di-smart {
+  min-width: 310px;
+  max-width: 480px;
+  padding: 7px 14px;
+  spacing: 6px;
+}
+.di-smart-row { spacing: 10px; }
+.di-smart-icon { icon-size: 16px; color: #f8fafc; }
+.di-smart-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+}
+.di-smart-title { font-weight: bold; font-size: 13px; }
+.di-smart-sub { font-size: 12px; }
+.di-smart-action {
+  padding: 3px 12px;
+  border-radius: 99px;
+  background-color: #f59e0b;
+  transition-duration: 120ms;
+}
+.di-smart-action:hover { background-color: #fbbf24; }
+.di-smart-action-text {
+  font-size: 12px;
+  font-weight: bold;
+  font-feature-settings: "tnum";
+  color: #090b10;
+}
+.di-smart-bar {
+  height: 3px;
+  border-radius: 2px;
+  background-color: #38bdf8;
+}
+
+/* ---- OSD ---- */
+.di-osd { height: 30px; padding: 0 16px; spacing: 10px; }
+.di-osd-icon { icon-size: 16px; }
+.di-track {
+  width: 140px;
+  height: 5px;
+  border-radius: 3px;
+  background-color: rgba(255, 255, 255, 0.2);
+}
+.di-fill {
+  height: 5px;
+  border-radius: 3px;
+  background-color: #ffffff;
+}
+.di-pct {
+  font-size: 12px;
+  font-weight: bold;
+  font-feature-settings: "tnum";
+  min-width: 32px;
+}
+
+/* ---- System Events ---- */
+.di-event { height: 30px; min-width: 260px; padding: 0 16px 0 12px; spacing: 10px; }
+.di-event-icon { icon-size: 16px; }
+.di-event-title { font-weight: bold; font-size: 13px; }
+.di-event-detail { font-size: 13px; font-weight: bold; font-feature-settings: "tnum"; }
+
+/* ---- Notification Banner ---- */
+.di-notif { width: 400px; padding: 12px 18px 12px 12px; spacing: 12px; }
+.di-notif-iconwrap { width: 42px; height: 42px; }
+.di-notif-badge { icon-size: 17px; }
+.di-notif-head { spacing: 8px; }
+.di-notif-app { font-size: 12px; }
+.di-notif-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 19px;
+  background-size: cover;
+}
+.di-notif-icon.di-glyph { background-color: rgba(255, 255, 255, 0.14); }
+.di-notif-icon.di-glyph StIcon { color: #ffffff; }
+.di-notif-text { spacing: 2px; }
+.di-notif-title { font-weight: bold; font-size: 14px; }
+.di-notif-body { font-size: 13px; }
