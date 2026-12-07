@@ -62,4 +62,42 @@ for (const id of h.THEME_ORDER) {
     assert.ok(t && t.fill.length === 4 && t.rim.length === 4 && t.glow.length === 4, `bad theme ${id}`);
 }
 
+// Realistic eye moods & auto-resolver
+for (const id of h.EYE_MOOD_ORDER) {
+    if (id !== 'auto' && id !== 'off')
+        assert.ok(h.EYE_MOODS[id] && h.EYE_MOODS[id].iris.length === 3, `bad mood ${id}`);
+}
+assert.strictEqual(h.resolveEyeMood('off', { micActive: true }), 'off');
+assert.strictEqual(h.resolveEyeMood('happy', { micActive: true }), 'happy');
+assert.strictEqual(h.resolveEyeMood('auto', { micActive: true }), 'alert');
+assert.strictEqual(h.resolveEyeMood('auto', { focusRunning: true }), 'focused');
+assert.strictEqual(h.resolveEyeMood('auto', { cursorClose: true }), 'curious');
+assert.strictEqual(h.resolveEyeMood('auto', { hour: 1 }), 'sleepy');
+assert.strictEqual(h.resolveEyeMood('auto', { happyBoost: true }), 'happy');
+assert.strictEqual(h.resolveEyeMood('auto', { hour: 14, ambientMood: 'playful' }), 'playful');
+
 console.log('All helper self-checks passed.');
+
+// Prayer times & remembrance self-checks
+const p = require('./prayer.js');
+const cairo = p.guessLocationFromTz('Africa/Cairo');
+assert.strictEqual(cairo.city, 'Cairo');
+assert.strictEqual(cairo.method, 'egypt');
+const times = p.computePrayerTimes(2026, 12, 7, cairo.lat, cairo.lng, 2, cairo.method);
+assert.ok(times.fajr < times.sunrise && times.sunrise < times.dhuhr &&
+    times.dhuhr < times.asr && times.asr < times.maghrib && times.maghrib < times.isha,
+    'prayer times must be strictly ordered');
+assert.ok(times.fajr >= 295 && times.fajr <= 320, `unexpected Cairo Dec Fajr: ${times.fajr}`);
+assert.ok(times.dhuhr >= 695 && times.dhuhr <= 720, `unexpected Cairo Dec Dhuhr: ${times.dhuhr}`);
+assert.ok(times.maghrib >= 285 + 720 && times.maghrib <= 310 + 720, `unexpected Cairo Dec Maghrib: ${times.maghrib}`);
+assert.strictEqual(p.formatClock12(times.dhuhr).endsWith('AM'), true);
+assert.strictEqual(p.toArabicDigits('186'), '١٨٦');
+const nxt = p.getNextPrayer(10 * 3600, times);
+assert.strictEqual(nxt.key, 'dhuhr');
+const afterIsha = p.getNextPrayer(23 * 3600, times);
+assert.strictEqual(afterIsha.key, 'fajr');
+assert.strictEqual(afterIsha.tomorrow, true);
+assert.ok(p.REMEMBRANCES.some(r => r.kind === 'ayah'));
+assert.ok(p.REMEMBRANCES.some(r => r.kind === 'dhikr'));
+assert.ok(p.REMEMBRANCES.some(r => r.kind === 'dua'));
+console.log('All prayer self-checks passed.');

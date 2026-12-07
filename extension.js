@@ -8,6 +8,7 @@
 //   notif (incoming notification banner) · event (power/network) · osd (volume/brightness)
 
 const { Clutter, Gio, GLib, GObject, Graphene, Meta, NM, Pango, Shell, St, GdkPixbuf, UPowerGlib: UPower } = imports.gi;
+const Cairo = imports.cairo;
 const Main = imports.ui.main;
 const Mpris = imports.ui.mpris;
 const MessageTray = imports.ui.messageTray;
@@ -20,6 +21,9 @@ const Me = ExtensionUtils.getCurrentExtension();
 const {
     THEMES,
     THEME_ORDER,
+    EYE_MOODS,
+    EYE_MOOD_ORDER,
+    resolveEyeMood,
     classifyClipboard,
     formatDuration,
     formatBytes,
@@ -31,6 +35,18 @@ const {
     stepSpring,
 } = Me.imports.helpers;
 
+const {
+    PRAYER_METHODS,
+    PRAYER_LIST,
+    REMEMBRANCES,
+    guessLocationFromTz,
+    computePrayerTimes,
+    formatClock12,
+    formatCountdownHms,
+    toArabicDigits,
+    getNextPrayer,
+} = Me.imports.prayer;
+
 const PowerProxy = Gio.DBusProxy.makeProxyWrapper(loadInterfaceXML('org.freedesktop.UPower.Device'));
 
 const TOP = 4;
@@ -38,7 +54,11 @@ const COMPACT_H = 30;
 const MAX_RADIUS = 28;
 // Fixed GPU drawing canvas; exceeds largest expanded hub + spring overshoot.
 const CANVAS_W = 620;
-const CANVAS_H = 300;
+const CANVAS_H = 320;
+const FAITH_MS = 11000;
+const ADHAN_MS = 16000;
+const DHIKR_PACES = [5, 15, 30, 60, 0];
+const HEADSUP_OPTS = [10, 15, 5, 0];
 const SPRING_OMEGA = 17.5;
 const ZETA_GROW = 0.74;
 const ZETA_SHRINK = 0.88;
@@ -206,6 +226,17 @@ class Island extends St.Widget {
         this._player = null;
         this._notification = null;
         this._smart = null;
+        this._faith = null;
+        this._faithStartedAt = 0;
+        this._faithRemMs = 0;
+        this._faithTotalMs = FAITH_MS;
+        this._remIndex = Math.floor(Math.random() * REMEMBRANCES.length);
+        this._prayerDateKey = null;
+        this._prayerTimes = null;
+        this._firedPrayerAlerts = new Set();
+        this._prayerAlertInterval = 0;
+        this._prayerTickInterval = 0;
+        this._dhikrInterval = 0;
         this._event = false;
         this._osd = false;
 
@@ -251,6 +282,7 @@ class Island extends St.Widget {
             idle: this._buildIdle(),
             media: this._buildMedia(),
             hub: this._buildHub(),
+            faith: this._buildFaith(),
             smart: this._buildSmart(),
             notif: this._buildNotif(),
             event: this._buildEvent(),
@@ -309,22 +341,62 @@ class Island extends St.Widget {
         this._watchDownloads();
         this._rebuildAppsGrid();
         this._syncWellness();
+        this._initPrayer();
     }
 
     // ---- config ----------------------------------------------------------
 
+    _detectTimezoneName() {
+        try {
+            const [ok, bytes] = GLib.file_get_contents('/etc/timezone');
+            if (ok) {
+                const tz = imports.byteArray.toString(bytes).trim();
+                if (tz)
+                    return tz;
+            }
+        } catch (_e) {}
+        try {
+            const link = GLib.file_read_link('/etc/localtime');
+            const m = link.match(/zoneinfo\/(.+)$/);
+            if (m)
+                return m[1];
+        } catch (_e) {}
+        return 'Africa/Cairo';
+    }
+
     _loadConfig() {
-        const defaults = { theme: 'glass', eyes: true, wellness: false, focusMin: 25 };
+        const loc = guessLocationFromTz(this._detectTimezoneName());
+        const defaults = {
+            theme: 'glass',
+            eyeMood: 'auto',
+            wellness: false,
+            focusMin: 25,
+            dhikrEveryMin: 15,
+            adhanHeadsUpMin: 10,
+            prayerCity: loc.city,
+            prayerLat: loc.lat,
+            prayerLng: loc.lng,
+            prayerMethod: loc.method,
+        };
         try {
             const [ok, bytes] = GLib.file_get_contents(CONFIG_FILE);
             if (ok) {
                 const parsed = JSON.parse(imports.byteArray.toString(bytes));
                 if (parsed && typeof parsed === 'object') {
+                    const eyeMood = EYE_MOOD_ORDER.includes(parsed.eyeMood)
+                        ? parsed.eyeMood
+                        : parsed.eyes === false ? 'off' : defaults.eyeMood;
                     return {
                         theme: THEMES[parsed.theme] ? parsed.theme : defaults.theme,
-                        eyes: typeof parsed.eyes === 'boolean' ? parsed.eyes : defaults.eyes,
+                        eyeMood,
                         wellness: typeof parsed.wellness === 'boolean' ? parsed.wellness : defaults.wellness,
                         focusMin: [5, 15, 25, 45].includes(parsed.focusMin) ? parsed.focusMin : defaults.focusMin,
+                        dhikrEveryMin: DHIKR_PACES.includes(parsed.dhikrEveryMin) ? parsed.dhikrEveryMin : defaults.dhikrEveryMin,
+                        adhanHeadsUpMin: HEADSUP_OPTS.includes(parsed.adhanHeadsUpMin) ? parsed.adhanHeadsUpMin : defaults.adhanHeadsUpMin,
+                        prayerCity: typeof parsed.prayerCity === 'string' && parsed.prayerCity ? parsed.prayerCity : defaults.prayerCity,
+                        prayerLat: typeof parsed.prayerLat === 'number' && Number.isFinite(parsed.prayerLat) ? parsed.prayerLat : defaults.prayerLat,
+                        prayerLng: typeof parsed.prayerLng === 'number' && Number.isFinite(parsed.prayerLng) ? parsed.prayerLng : defaults.prayerLng,
+                        prayerMethod: PRAYER_METHODS[parsed.prayerMethod] ? parsed.prayerMethod : defaults.prayerMethod,
                     };
                 }
             }
@@ -385,27 +457,37 @@ class Island extends St.Widget {
     }
 
     _buildEyes() {
-        const wrap = this._box('di-eyes');
-        this._pupils = [];
-        this._eyeSockets = [];
-        for (let i = 0; i < 2; i++) {
-            const socket = new St.Widget({
-                style_class: 'di-eye',
-                layout_manager: new Clutter.BinLayout(),
-                y_align: Clutter.ActorAlign.CENTER,
-            });
-            socket.set_pivot_point(0.5, 0.5);
-            const pupil = new St.Widget({
-                style_class: 'di-pupil',
-                x_align: Clutter.ActorAlign.CENTER,
-                y_align: Clutter.ActorAlign.CENTER,
-            });
-            socket.add_child(pupil);
-            wrap.add_child(socket);
-            this._eyeSockets.push(socket);
-            this._pupils.push(pupil);
-        }
-        return wrap;
+        const nowUs = GLib.get_monotonic_time();
+        this._eyeState = {
+            gx: 0, gy: 0,
+            upperL: 0.08, upperR: 0.08,
+            lower: 0.04,
+            slant: 0.0,
+            pupilScale: 1.0,
+            irisR: 0.22, irisG: 0.52, irisB: 0.72,
+            mood: 'calm',
+            ambientMood: 'calm',
+            nextAmbientAt: nowUs + 45e6,
+            happyUntil: 0,
+            saccadeX: 0, saccadeY: 0,
+            nextSaccadeAt: nowUs + 2.4e6,
+            blinkPhase: 'open',
+            blinkElapsed: 0,
+            blinkDur: 0.08,
+            blinkWink: 0, // 0 = both eyes, -1 = left wink, 1 = right wink
+            doubleBlink: false,
+            nextBlinkAt: nowUs + 3.2e6,
+            lastTickUs: nowUs,
+            phaseTime: 0,
+        };
+        this._eyesCanvas = new St.DrawingArea({
+            style_class: 'di-eyes-canvas',
+            width: 38,
+            height: 22,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._eyesCanvas.connect('repaint', area => this._drawEyes(area));
+        return this._eyesCanvas;
     }
 
     _buildIdle() {
@@ -416,7 +498,7 @@ class Island extends St.Widget {
         this._idleDate.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
 
         this._eyesWrap = this._buildEyes();
-        this._eyesWrap.visible = !!this._config.eyes;
+        this._eyesWrap.visible = this._config.eyeMood !== 'off';
 
         this._idleTimerChip = label('di-pill-timer', '');
         this._idleTimerChip.visible = false;
@@ -479,6 +561,7 @@ class Island extends St.Widget {
             ['music', 'audio-x-generic-symbolic', 'Music'],
             ['apps', 'view-app-grid-symbolic', 'Apps'],
             ['shelf', 'folder-download-symbolic', 'Shelf'],
+            ['prayer', 'weather-clear-night-symbolic', 'Prayer'],
             ['focus', 'alarm-symbolic', 'Focus'],
             ['system', 'utilities-system-monitor-symbolic', 'System'],
         ];
@@ -542,6 +625,7 @@ class Island extends St.Widget {
             music: this._buildTabMusic(),
             apps: this._buildTabApps(),
             shelf: this._buildTabShelf(),
+            prayer: this._buildTabPrayer(),
             focus: this._buildTabFocus(),
             system: this._buildTabSystem(),
         };
@@ -782,6 +866,154 @@ class Island extends St.Widget {
         return root;
     }
 
+    _buildTabPrayer() {
+        const root = this._box('di-tab-prayer');
+        root.x_align = Clutter.ActorAlign.FILL;
+
+        // Left: 6-row prayer timetable + city/method caption
+        const left = this._box('di-prayer-list-col', true);
+        left.x_expand = true;
+        left.x_align = Clutter.ActorAlign.FILL;
+
+        this._prayerRows = {};
+        for (const p of PRAYER_LIST) {
+            const row = this._box('di-prayer-row');
+            row.x_align = Clutter.ActorAlign.FILL;
+            const timeLbl = label('di-prayer-time', '--:--');
+            timeLbl.x_expand = true;
+            timeLbl.x_align = Clutter.ActorAlign.START;
+            const nameLbl = label('di-prayer-name', p.nameAr);
+            nameLbl.x_align = Clutter.ActorAlign.END;
+            row.add_child(timeLbl);
+            row.add_child(nameLbl);
+            left.add_child(row);
+            this._prayerRows[p.key] = { row, timeLbl, nameLbl };
+        }
+
+        const methodInfo = PRAYER_METHODS[this._config.prayerMethod] || PRAYER_METHODS.egypt;
+        this._prayerFooter = label('di-prayer-footer di-dim', `${this._config.prayerCity} · ${methodInfo.name}`);
+        this._prayerFooter.x_align = Clutter.ActorAlign.END;
+        this._prayerFooter.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        left.add_child(this._prayerFooter);
+
+        // Right: Next Prayer hero card (emerald glass panel) + reminder pace controls
+        const card = this._box('di-prayer-card', true);
+        card.x_align = Clutter.ActorAlign.FILL;
+        card.y_align = Clutter.ActorAlign.FILL;
+
+        const nextTag = label('di-prayer-next-tag', 'الصلاة القادمة');
+        nextTag.x_align = Clutter.ActorAlign.END;
+        this._prayerNextName = label('di-prayer-next-name', 'الظهر');
+        this._prayerNextName.x_align = Clutter.ActorAlign.END;
+        this._prayerCountdown = label('di-prayer-countdown', '0:00:00');
+        this._prayerCountdown.x_align = Clutter.ActorAlign.END;
+        this._prayerNextAt = label('di-prayer-next-at di-dim', 'اليوم --:--');
+        this._prayerNextAt.x_align = Clutter.ActorAlign.END;
+
+        const ctrlRow = this._box('di-prayer-ctrls');
+        ctrlRow.x_align = Clutter.ActorAlign.END;
+
+        this._dhikrPaceBtn = new St.Button({
+            style_class: 'di-prayer-pill-btn',
+            child: label('di-prayer-pill-text', ''),
+            can_focus: true,
+        });
+        this._dhikrPaceBtn.connect('clicked', () => this._cycleDhikrPace());
+
+        this._headsUpBtn = new St.Button({
+            style_class: 'di-prayer-pill-btn',
+            child: label('di-prayer-pill-text', ''),
+            can_focus: true,
+        });
+        this._headsUpBtn.connect('clicked', () => this._cycleHeadsUp());
+
+        const previewBtn = new St.Button({
+            style_class: 'di-prayer-gold-btn',
+            child: label('di-prayer-gold-text', 'آية / ذكر'),
+            can_focus: true,
+        });
+        previewBtn.connect('clicked', () => {
+            this._collapseHub();
+            this._showNextRemembrance();
+        });
+
+        ctrlRow.add_child(this._headsUpBtn);
+        ctrlRow.add_child(this._dhikrPaceBtn);
+        ctrlRow.add_child(previewBtn);
+
+        card.add_child(nextTag);
+        card.add_child(this._prayerNextName);
+        card.add_child(this._prayerCountdown);
+        card.add_child(this._prayerNextAt);
+        card.add_child(ctrlRow);
+
+        root.add_child(left);
+        root.add_child(card);
+        return root;
+    }
+
+    // Floating KFGQPC Hafs verse / Dhikr / Du'a / Adhan capsule (pauses countdown while hovered).
+    _buildFaith() {
+        const v = this._box('di-faith', true);
+
+        const top = this._box('di-faith-top');
+        top.x_align = Clutter.ActorAlign.FILL;
+
+        const leftBtns = this._box('di-faith-left-btns');
+        const closeBtn = new St.Button({
+            style_class: 'di-icon-btn', child: icon('window-close-symbolic', 'di-mini-icon'), can_focus: true,
+        });
+        closeBtn.connect('clicked', () => this._dismissFaith());
+
+        this._faithNextBtn = new St.Button({
+            style_class: 'di-icon-btn', child: icon('view-refresh-symbolic', 'di-mini-icon'), can_focus: true,
+        });
+        this._faithNextBtn.connect('clicked', () => this._showNextRemembrance());
+        leftBtns.add_child(closeBtn);
+        leftBtns.add_child(this._faithNextBtn);
+
+        const spacer = new St.Widget({ x_expand: true });
+
+        this._faithBadge = this._box('di-faith-badge');
+        this._faithBadgeText = label('di-faith-badge-text', 'آية');
+        this._faithBadgeIcon = icon('weather-clear-night-symbolic', 'di-faith-badge-icon');
+        this._faithBadge.add_child(this._faithBadgeText);
+        this._faithBadge.add_child(this._faithBadgeIcon);
+
+        top.add_child(leftBtns);
+        top.add_child(spacer);
+        top.add_child(this._faithBadge);
+
+        this._faithText = new St.Label({
+            style_class: 'di-faith-text',
+            x_expand: true,
+            x_align: Clutter.ActorAlign.CENTER,
+        });
+        this._faithText.clutter_text.line_wrap = true;
+        this._faithText.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+        this._faithText.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+        this._faithText.clutter_text.set_line_alignment(Pango.Alignment.CENTER);
+
+        this._faithRef = label('di-faith-ref di-dim', '');
+        this._faithRef.x_align = Clutter.ActorAlign.CENTER;
+
+        this._faithTrack = new St.Widget({
+            style_class: 'di-faith-track', x_expand: true, x_align: Clutter.ActorAlign.FILL,
+            layout_manager: new Clutter.BinLayout(),
+        });
+        this._faithFill = new St.Widget({
+            style_class: 'di-faith-fill', x_expand: true, x_align: Clutter.ActorAlign.FILL,
+            pivot_point: new Graphene.Point({ x: 0, y: 0.5 }), scale_x: 1,
+        });
+        this._faithTrack.add_child(this._faithFill);
+
+        v.add_child(top);
+        v.add_child(this._faithText);
+        v.add_child(this._faithRef);
+        v.add_child(this._faithTrack);
+        return v;
+    }
+
     _buildTabFocus() {
         const root = this._box('di-tab-focus', true);
         root.x_align = Clutter.ActorAlign.FILL;
@@ -904,15 +1136,9 @@ class Island extends St.Widget {
         }
 
         this._eyesToggleBtn = new St.Button({
-            style_class: 'di-theme-btn', child: label('di-theme-lbl', 'Eyes'), can_focus: true,
+            style_class: 'di-theme-btn', child: label('di-theme-lbl', 'Auto'), can_focus: true,
         });
-        this._eyesToggleBtn.connect('clicked', () => {
-            this._config.eyes = !this._config.eyes;
-            this._eyesWrap.visible = this._config.eyes;
-            this._syncEyesToggle();
-            this._syncEyesPoll();
-            this._saveConfig();
-        });
+        this._eyesToggleBtn.connect('clicked', () => this._cycleEyeMood());
         themeRow.add_child(this._eyesToggleBtn);
         this._syncEyesToggle();
 
@@ -1053,10 +1279,13 @@ class Island extends St.Widget {
         }
         this._syncStatusPill();
         this._syncSystemPoll();
+        this._syncPrayerTick();
         this._syncBars();
         this._syncProgressPoll();
         if (id === 'shelf')
             this._refreshDownloads();
+        if (id === 'prayer')
+            this._updatePrayerUi();
         if (resize && this._view === 'hub')
             this._resize();
     }
@@ -1082,7 +1311,7 @@ class Island extends St.Widget {
         }
         const theme = THEMES[this._config.theme] || THEMES.glass;
         this._statusDot.set_style(`background-color: ${theme.accent};`);
-        const names = { music: 'Nova Island', apps: 'Launcher', shelf: 'Shelf', focus: 'Focus', system: 'System' };
+        const names = { music: 'Nova Island', apps: 'Launcher', shelf: 'Shelf', prayer: 'Prayer', focus: 'Focus', system: 'System' };
         this._statusText.text = names[this._activeTab] || 'Nova Island';
     }
 
@@ -1095,10 +1324,35 @@ class Island extends St.Widget {
             this._pinBtn.remove_style_class_name('di-icon-btn-active');
     }
 
+    _cycleEyeMood(announce = false) {
+        const idx = EYE_MOOD_ORDER.indexOf(this._config.eyeMood);
+        const next = EYE_MOOD_ORDER[(idx + 1) % EYE_MOOD_ORDER.length];
+        this._config.eyeMood = next;
+        this._eyesWrap.visible = next !== 'off';
+        this._syncEyesToggle();
+        this._syncEyesPoll();
+        this._saveConfig();
+        if (next !== 'off')
+            this._triggerEyeBlink(next === 'playful' ? 1 : 0);
+        if (this._view === 'idle')
+            this._resize();
+        if (announce) {
+            const name = next === 'auto' ? 'Auto' : next === 'off' ? 'Off' : (EYE_MOODS[next]?.label || next);
+            this.showSmart({
+                iconName: 'face-smile-symbolic',
+                title: `Nova eyes: ${name}`,
+                durationMs: 1400,
+            });
+        }
+    }
+
     _syncEyesToggle() {
         if (!this._eyesToggleBtn)
             return;
-        if (this._config.eyes)
+        const m = this._config.eyeMood || 'auto';
+        const lbl = m === 'auto' ? 'Auto' : m === 'off' ? 'Off' : (EYE_MOODS[m]?.label || m);
+        this._eyesToggleBtn.child.text = `👁 ${lbl}`;
+        if (m !== 'off')
             this._eyesToggleBtn.add_style_class_name('di-theme-active');
         else
             this._eyesToggleBtn.remove_style_class_name('di-theme-active');
@@ -1125,6 +1379,8 @@ class Island extends St.Widget {
         let next = 'idle';
         if (this._notification)
             next = 'notif';
+        else if (this._faith)
+            next = 'faith';
         else if (this._smart)
             next = 'smart';
         else if (this._event)
@@ -1139,6 +1395,7 @@ class Island extends St.Widget {
         this._show(next, force);
         this._syncProgressPoll();
         this._syncSystemPoll();
+        this._syncPrayerTick();
         this._syncEyesPoll();
     }
 
@@ -1282,6 +1539,8 @@ class Island extends St.Widget {
     _onHover() {
         if (this._notification)
             this._timer('notif', this._pad.hover ? null : 2000, () => this._dismiss());
+        if (this._faith)
+            this._setFaithPaused(this._pad.hover);
         if (this._smart)
             this._timer('smart', this._pad.hover ? null : 1800, () => this._dismissSmart());
 
@@ -1311,6 +1570,11 @@ class Island extends St.Widget {
             this._dismiss();
             return Clutter.EVENT_STOP;
         }
+        if (this._view === 'faith') {
+            if (button === 3)
+                this._dismissFaith();
+            return Clutter.EVENT_PROPAGATE;
+        }
         if (this._view === 'smart') {
             if (button === 1 && this._smart?.onAction) {
                 const cb = this._smart.onAction;
@@ -1324,6 +1588,8 @@ class Island extends St.Widget {
         if (this._view === 'idle') {
             if (button === 3) {
                 Main.panel.statusArea.dateMenu.menu.toggle();
+            } else if (button === 2) {
+                this._cycleEyeMood(true);
             } else if (button === 1) {
                 this._hubOpen = true;
                 if (this._player)
@@ -1389,70 +1655,315 @@ class Island extends St.Widget {
             this._resize();
     }
 
-    _syncEyesPoll() {
-        const active = this.visible && this._view === 'idle' && this._config.eyes &&
-            St.Settings.get().enable_animations;
-        if (active && !this._eyeInterval) {
-            this._eyeInterval = GLib.timeout_add(GLib.PRIORITY_LOW, 90, () => {
-                this._updateEyesLook();
-                return GLib.SOURCE_CONTINUE;
-            });
-            this._scheduleBlink();
-        } else if (!active && this._eyeInterval) {
-            GLib.source_remove(this._eyeInterval);
-            this._eyeInterval = 0;
-            if (this._blinkTimeout) {
-                GLib.source_remove(this._blinkTimeout);
-                this._blinkTimeout = 0;
-            }
-            for (const p of this._pupils) {
-                p.translation_x = 0;
-                p.translation_y = 0;
-            }
+    _boostHappyEyes(seconds = 12) {
+        if (this._eyeState) {
+            this._eyeState.happyUntil = GLib.get_monotonic_time() + seconds * 1e6;
+            this._triggerEyeBlink(0);
         }
     }
 
-    _updateEyesLook() {
-        const mon = Main.layoutManager.primaryMonitor;
-        if (!mon)
+    _triggerEyeBlink(winkSide = 0) {
+        const s = this._eyeState;
+        if (!s || s.blinkPhase !== 'open')
             return;
+        const spec = EYE_MOODS[s.mood] || EYE_MOODS.calm;
+        s.blinkPhase = 'closing';
+        s.blinkElapsed = 0;
+        s.blinkDur = 0.075 * spec.blinkScale;
+        s.blinkWink = winkSide;
+    }
+
+    _syncEyesPoll() {
+        const enabled = this._config.eyeMood !== 'off';
+        const active = this.visible && this._view === 'idle' && enabled &&
+            St.Settings.get().enable_animations;
+        if (active && !this._eyeInterval) {
+            this._eyeState.lastTickUs = GLib.get_monotonic_time();
+            this._eyesCanvas.queue_repaint();
+            this._eyeInterval = GLib.timeout_add(GLib.PRIORITY_DEFAULT_IDLE, 33, () => {
+                this._stepEyes();
+                return GLib.SOURCE_CONTINUE;
+            });
+        } else if (!active && this._eyeInterval) {
+            GLib.source_remove(this._eyeInterval);
+            this._eyeInterval = 0;
+        } else if (enabled && this.visible && this._view === 'idle') {
+            this._eyesCanvas.queue_repaint();
+        }
+    }
+
+    _stepEyes() {
+        const s = this._eyeState;
+        const mon = Main.layoutManager.primaryMonitor;
+        if (!s || !mon)
+            return;
+        const nowUs = GLib.get_monotonic_time();
+        const dt = Math.max(0.004, Math.min(0.06, (nowUs - s.lastTickUs) / 1e6));
+        s.lastTickUs = nowUs;
+        s.phaseTime += dt;
+
+        // Cursor tracking + natural idle saccades when cursor is far away.
         const [px, py] = global.get_pointer();
         const cx = mon.x + mon.width / 2;
         const cy = mon.y + TOP + COMPACT_H / 2;
         const dx = px - cx;
         const dy = py - cy;
         const dist = Math.hypot(dx, dy);
-        let tx = 0, ty = 0;
-        if (dist < 280 && dist > 1) {
-            const strength = Math.min(1, dist / 90);
-            tx = (dx / dist) * 2.1 * strength;
-            ty = (dy / dist) * 2.1 * strength;
+        const cursorNear = dist < 360;
+        const cursorClose = dist < 115;
+
+        let targetGx = 0, targetGy = 0;
+        if (cursorNear && dist > 1) {
+            const strength = Math.min(1, dist / 95);
+            targetGx = (dx / dist) * strength;
+            targetGy = (dy / dist) * strength;
+        } else {
+            if (nowUs >= s.nextSaccadeAt) {
+                const roll = Math.random();
+                if (roll < 0.35) {
+                    s.saccadeX = 0;
+                    s.saccadeY = 0;
+                } else {
+                    s.saccadeX = (Math.random() * 2 - 1) * 0.72;
+                    s.saccadeY = (Math.random() * 2 - 1) * 0.42;
+                }
+                s.nextSaccadeAt = nowUs + (2.0 + Math.random() * 3.4) * 1e6;
+            }
+            targetGx = s.saccadeX + Math.sin(s.phaseTime * 1.1) * 0.06;
+            targetGy = s.saccadeY + Math.cos(s.phaseTime * 0.85) * 0.05;
         }
-        for (const p of this._pupils) {
-            p.translation_x = tx;
-            p.translation_y = ty;
+
+        // Gentle ambient mood variation in auto mode.
+        if (nowUs >= s.nextAmbientAt) {
+            const pool = ['calm', 'calm', 'happy', 'playful'];
+            s.ambientMood = pool[Math.floor(Math.random() * pool.length)];
+            s.nextAmbientAt = nowUs + (40 + Math.random() * 45) * 1e6;
+        }
+
+        const nowDt = GLib.DateTime.new_now_local();
+        const moodId = resolveEyeMood(this._config.eyeMood, {
+            micActive: this._micApps.length > 0,
+            criticalBattery: !!this._powerState && !this._powerState.plugged && this._powerState.pct <= 10,
+            lowBattery: !!this._powerState && !this._powerState.plugged && this._powerState.pct <= 20,
+            cpuTemp: this._cpuTemp,
+            focusRunning: this._focusRunning,
+            cursorClose,
+            happyBoost: nowUs < s.happyUntil,
+            hour: nowDt.get_hour(),
+            ambientMood: s.ambientMood,
+        });
+        s.mood = EYE_MOODS[moodId] ? moodId : 'calm';
+        const spec = EYE_MOODS[s.mood];
+
+        if (s.mood === 'sleepy' && !cursorNear)
+            targetGy = Math.max(targetGy, 0.25);
+
+        // Smooth exponential damping for gaze, lids, slant, dilation, and iris color.
+        const gazeK = 1 - Math.exp(-13 * dt);
+        const moodK = 1 - Math.exp(-7 * dt);
+        s.gx += (targetGx - s.gx) * gazeK;
+        s.gy += (targetGy - s.gy) * gazeK;
+
+        const targetUpperL = Math.max(0, spec.upperLid - spec.asymmetry * 0.5);
+        const targetUpperR = Math.min(0.8, spec.upperLid + spec.asymmetry * 0.5);
+        s.upperL += (targetUpperL - s.upperL) * moodK;
+        s.upperR += (targetUpperR - s.upperR) * moodK;
+        s.lower += (spec.lowerLid - s.lower) * moodK;
+        s.slant += (spec.slant - s.slant) * moodK;
+        const targetPupil = spec.pupilScale * (cursorClose ? 1.08 : 1.0);
+        s.pupilScale += (targetPupil - s.pupilScale) * moodK;
+        s.irisR += (spec.iris[0] - s.irisR) * moodK;
+        s.irisG += (spec.iris[1] - s.irisG) * moodK;
+        s.irisB += (spec.iris[2] - s.irisB) * moodK;
+
+        // Natural asymmetric blink, double-blink & playful wink state machine.
+        if (s.blinkPhase === 'open') {
+            if (nowUs >= s.nextBlinkAt) {
+                const wink = Math.random() < spec.winkChance ? (Math.random() < 0.5 ? -1 : 1) : 0;
+                s.blinkPhase = 'closing';
+                s.blinkElapsed = 0;
+                s.blinkDur = (wink ? 0.10 : 0.075) * spec.blinkScale;
+                s.blinkWink = wink;
+                s.doubleBlink = !wink && Math.random() < 0.18;
+            }
+        } else {
+            s.blinkElapsed += dt;
+            if (s.blinkElapsed >= s.blinkDur) {
+                s.blinkElapsed = 0;
+                if (s.blinkPhase === 'closing') {
+                    s.blinkPhase = 'hold';
+                    s.blinkDur = s.blinkWink ? 0.18 : 0.028 * spec.blinkScale;
+                } else if (s.blinkPhase === 'hold') {
+                    s.blinkPhase = 'opening';
+                    s.blinkDur = (s.blinkWink ? 0.15 : 0.125) * spec.blinkScale;
+                } else {
+                    s.blinkPhase = 'open';
+                    s.blinkWink = 0;
+                    if (s.doubleBlink) {
+                        s.doubleBlink = false;
+                        s.nextBlinkAt = nowUs + 0.14e6;
+                    } else {
+                        const base = s.mood === 'sleepy' ? 2.2 : 3.0;
+                        s.nextBlinkAt = nowUs + (base + Math.random() * 3.8) * 1e6;
+                    }
+                }
+            }
+        }
+
+        this._eyesCanvas.queue_repaint();
+    }
+
+    _blinkAmount() {
+        const s = this._eyeState;
+        if (!s || s.blinkPhase === 'open')
+            return 0;
+        const u = Math.max(0, Math.min(1, s.blinkElapsed / Math.max(0.01, s.blinkDur)));
+        if (s.blinkPhase === 'closing')
+            return u * u;
+        if (s.blinkPhase === 'hold')
+            return 1;
+        // Ease-out reopen
+        const inv = 1 - u;
+        return inv * inv;
+    }
+
+    _drawEyes(area) {
+        const cr = area.get_context();
+        try {
+            const s = this._eyeState;
+            const [w, h] = area.get_surface_size();
+            cr.setOperator(Cairo.Operator.CLEAR);
+            cr.paint();
+            cr.setOperator(Cairo.Operator.OVER);
+
+            const blink = this._blinkAmount();
+            const bobY = s.mood === 'happy' ? Math.sin(s.phaseTime * 5.0) * 0.55
+                : s.mood === 'sleepy' ? Math.sin(s.phaseTime * 1.6) * 0.35 : 0;
+            const cy = h * 0.5 + bobY;
+            const iris = [s.irisR, s.irisG, s.irisB];
+
+            const blinkL = s.blinkWink === 1 ? 0 : blink;
+            const blinkR = s.blinkWink === -1 ? 0 : blink;
+            const upperL = Math.min(1, s.upperL + (1 - s.upperL) * blinkL);
+            const upperR = Math.min(1, s.upperR + (1 - s.upperR) * blinkR);
+            const smileArc = s.mood === 'happy' || s.mood === 'playful';
+
+            this._drawSingleEye(cr, w * 0.28, cy, -1, upperL, s.lower, s.slant, s.pupilScale, s.gx, s.gy, iris, smileArc);
+            this._drawSingleEye(cr, w * 0.72, cy, 1, upperR, s.lower, s.slant, s.pupilScale, s.gx, s.gy, iris, smileArc);
+        } finally {
+            cr.$dispose();
         }
     }
 
-    _scheduleBlink() {
-        if (this._blinkTimeout)
-            GLib.source_remove(this._blinkTimeout);
-        const ms = 3600 + Math.round(Math.random() * 3400);
-        this._blinkTimeout = GLib.timeout_add(GLib.PRIORITY_LOW, ms, () => {
-            this._blinkTimeout = 0;
-            if (!this._eyeInterval)
-                return GLib.SOURCE_REMOVE;
-            for (const s of this._eyeSockets) {
-                s.ease({
-                    scale_y: 0.12, duration: 75, mode: Clutter.AnimationMode.EASE_IN_QUAD,
-                    onComplete: () => s.ease({
-                        scale_y: 1, duration: 95, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                    }),
-                });
-            }
-            this._scheduleBlink();
-            return GLib.SOURCE_REMOVE;
-        });
+    _drawSingleEye(cr, cx, cy, side, upper, lower, slant, pupilScale, gx, gy, iris, smileArc) {
+        const rx = 6.2;
+        const ry = 6.7;
+        const topBase = cy - ry;
+        const botBase = cy + ry;
+        const openH = (1 - upper) * (1 - lower * 0.55);
+
+        // Nearly closed: draw a crisp expressive closed eyelid / wink arc.
+        if (openH < 0.14) {
+            cr.save();
+            cr.setLineCap(Cairo.LineCap.ROUND);
+            cr.setLineWidth(1.85);
+            cr.setSourceRGBA(0.95, 0.97, 1.0, 0.92);
+            const arcY = cy + (smileArc ? 1.4 : 0.6);
+            const bend = smileArc ? -3.4 : 2.2;
+            cr.moveTo(cx - rx * 0.78, arcY);
+            cr.curveTo(cx - rx * 0.3, arcY + bend, cx + rx * 0.3, arcY + bend, cx + rx * 0.78, arcY);
+            cr.stroke();
+            cr.restore();
+            return;
+        }
+
+        // Curved almond aperture shaped by upper lid droop, inward/outward slant, and Duchenne lower lid.
+        const tilt = slant * side * 3.4;
+        const topY = topBase + upper * (ry * 1.85);
+        const botY = botBase - lower * (ry * 1.25);
+        const cornerY = cy + lower * 1.1;
+        const lx = cx - rx;
+        const rxPos = cx + rx;
+
+        const traceAperture = () => {
+            cr.newPath();
+            cr.moveTo(lx, cornerY + tilt * 0.45);
+            cr.curveTo(
+                cx - rx * 0.55, topY - (1 - upper) * 1.2 - tilt * 0.65,
+                cx + rx * 0.55, topY - (1 - upper) * 1.2 + tilt * 0.65,
+                rxPos, cornerY - tilt * 0.45
+            );
+            // Lower lid bows upward in middle on happy mood for authentic smiling eyes
+            const lowerCtrlY = lower > 0.25 ? botY - lower * 4.2 : botY + 0.8;
+            cr.curveTo(
+                cx + rx * 0.55, lowerCtrlY,
+                cx - rx * 0.55, lowerCtrlY,
+                lx, cornerY + tilt * 0.45
+            );
+            cr.closePath();
+        };
+
+        cr.save();
+        traceAperture();
+        cr.clip();
+
+        // 1. Spherical 3D sclera shading
+        const scleraGrad = new Cairo.RadialGradient(cx - 1.2, cy - 1.8, 0.8, cx, cy, rx * 1.25);
+        scleraGrad.addColorStopRGBA(0, 0.99, 0.995, 1.0, 1.0);
+        scleraGrad.addColorStopRGBA(0.72, 0.93, 0.95, 0.98, 1.0);
+        scleraGrad.addColorStopRGBA(1, 0.76, 0.81, 0.88, 1.0);
+        cr.setSource(scleraGrad);
+        cr.paint();
+
+        // 2. Iris + dark limbal ring + radial depth
+        const ix = cx + gx * 2.55;
+        const iy = cy + gy * 2.15;
+        const ir = 3.75 * Math.max(0.85, Math.min(1.18, pupilScale));
+        const irisGrad = new Cairo.RadialGradient(ix, iy + 0.5, ir * 0.2, ix, iy, ir);
+        irisGrad.addColorStopRGBA(0, Math.min(1, iris[0] * 1.35), Math.min(1, iris[1] * 1.35), Math.min(1, iris[2] * 1.35), 1.0);
+        irisGrad.addColorStopRGBA(0.72, iris[0], iris[1], iris[2], 1.0);
+        irisGrad.addColorStopRGBA(1, iris[0] * 0.32, iris[1] * 0.32, iris[2] * 0.38, 1.0);
+        cr.arc(ix, iy, ir, 0, Math.PI * 2);
+        cr.setSource(irisGrad);
+        cr.fill();
+
+        // 3. Jet-black pupil
+        const pr = 1.95 * pupilScale;
+        cr.arc(ix, iy, pr, 0, Math.PI * 2);
+        cr.setSourceRGBA(0.03, 0.04, 0.06, 1.0);
+        cr.fill();
+
+        // 4. Dual specular catchlights (primary + secondary micro glint)
+        cr.arc(ix - 1.15, iy - 1.25, 1.1, 0, Math.PI * 2);
+        cr.setSourceRGBA(1.0, 1.0, 1.0, 0.95);
+        cr.fill();
+        cr.arc(ix + 1.05, iy + 1.0, 0.52, 0, Math.PI * 2);
+        cr.setSourceRGBA(1.0, 1.0, 1.0, 0.55);
+        cr.fill();
+
+        // 5. Soft upper-eyelid cast shadow across top of eyeball
+        const shadowGrad = new Cairo.LinearGradient(cx, topY - 1, cx, topY + 3.6);
+        shadowGrad.addColorStopRGBA(0, 0.04, 0.06, 0.12, 0.42);
+        shadowGrad.addColorStopRGBA(1, 0.04, 0.06, 0.12, 0.0);
+        cr.setSource(shadowGrad);
+        cr.rectangle(cx - rx - 1, topY - 2, rx * 2 + 2, 6);
+        cr.fill();
+
+        cr.restore();
+
+        // 6. Crisp subtle upper-lid lash contour
+        cr.save();
+        cr.setLineCap(Cairo.LineCap.ROUND);
+        cr.setLineWidth(1.1);
+        cr.setSourceRGBA(0.05, 0.07, 0.12, 0.72);
+        cr.moveTo(lx, cornerY + tilt * 0.45);
+        cr.curveTo(
+            cx - rx * 0.55, topY - (1 - upper) * 1.2 - tilt * 0.65,
+            cx + rx * 0.55, topY - (1 - upper) * 1.2 + tilt * 0.65,
+            rxPos, cornerY - tilt * 0.45
+        );
+        cr.stroke();
+        cr.restore();
     }
 
     // ---- smart context pill (clipboard / downloads / privacy / focus) ----
@@ -1489,6 +2000,241 @@ class Island extends St.Widget {
     _dismissSmart() {
         this._timer('smart', null);
         this._smart = null;
+        this._refresh();
+    }
+
+    // ---- prayer times, adhan heads-up, dhikr / du'a / Qur'an verses ------
+
+    _initPrayer() {
+        this._ensurePrayerTimes();
+        this._syncPrayerButtons();
+        this._updatePrayerUi();
+        this._syncDhikrTimer();
+        // Check prayer heads-up & adhan transitions every 15s (zero cost, pure local math).
+        this._prayerAlertInterval = GLib.timeout_add_seconds(GLib.PRIORITY_LOW, 15, () => {
+            this._checkPrayerAlerts();
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    _ensurePrayerTimes() {
+        const now = GLib.DateTime.new_now_local();
+        const key = now.format('%Y-%m-%d');
+        if (key === this._prayerDateKey && this._prayerTimes)
+            return now;
+        this._prayerDateKey = key;
+        const tzHours = now.get_utc_offset() / 3600e6;
+        this._prayerTimes = computePrayerTimes(
+            now.get_year(), now.get_month(), now.get_day_of_month(),
+            this._config.prayerLat, this._config.prayerLng, tzHours, this._config.prayerMethod);
+        // Prune previous day's alert keys.
+        for (const k of [...this._firedPrayerAlerts]) {
+            if (!k.startsWith(key))
+                this._firedPrayerAlerts.delete(k);
+        }
+        return now;
+    }
+
+    _syncPrayerTick() {
+        const run = this.visible && this._view === 'hub' && this._activeTab === 'prayer';
+        if (run && !this._prayerTickInterval) {
+            this._updatePrayerUi();
+            this._prayerTickInterval = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
+                this._updatePrayerUi();
+                return GLib.SOURCE_CONTINUE;
+            });
+        } else if (!run && this._prayerTickInterval) {
+            GLib.source_remove(this._prayerTickInterval);
+            this._prayerTickInterval = 0;
+        }
+    }
+
+    _updatePrayerUi() {
+        if (!this._prayerRows)
+            return;
+        const now = this._ensurePrayerTimes();
+        const nowSec = now.get_hour() * 3600 + now.get_minute() * 60 + now.get_second();
+        const next = getNextPrayer(nowSec, this._prayerTimes);
+
+        for (const p of PRAYER_LIST) {
+            const r = this._prayerRows[p.key];
+            r.timeLbl.text = formatClock12(this._prayerTimes[p.key]);
+            if (p.key === next.key)
+                r.row.add_style_class_name('di-prayer-row-next');
+            else
+                r.row.remove_style_class_name('di-prayer-row-next');
+        }
+        this._prayerNextName.text = next.nameAr;
+        this._prayerCountdown.text = formatCountdownHms(next.remainingSec);
+        this._prayerNextAt.text = `${next.tomorrow ? 'غداً' : 'اليوم'} ${formatClock12(next.timeMin)}`;
+    }
+
+    _syncPrayerButtons() {
+        if (this._dhikrPaceBtn) {
+            const m = this._config.dhikrEveryMin;
+            this._dhikrPaceBtn.child.text = m > 0 ? `ذكر ${m}m` : 'ذكر Off';
+            if (m > 0) this._dhikrPaceBtn.add_style_class_name('di-prayer-pill-on');
+            else this._dhikrPaceBtn.remove_style_class_name('di-prayer-pill-on');
+        }
+        if (this._headsUpBtn) {
+            const h = this._config.adhanHeadsUpMin;
+            this._headsUpBtn.child.text = h > 0 ? `تنبيه ${h}m` : 'تنبيه Off';
+            if (h > 0) this._headsUpBtn.add_style_class_name('di-prayer-pill-on');
+            else this._headsUpBtn.remove_style_class_name('di-prayer-pill-on');
+        }
+    }
+
+    _cycleDhikrPace() {
+        const i = DHIKR_PACES.indexOf(this._config.dhikrEveryMin);
+        this._config.dhikrEveryMin = DHIKR_PACES[(i + 1) % DHIKR_PACES.length];
+        this._saveConfig();
+        this._syncPrayerButtons();
+        this._syncDhikrTimer();
+    }
+
+    _cycleHeadsUp() {
+        const i = HEADSUP_OPTS.indexOf(this._config.adhanHeadsUpMin);
+        this._config.adhanHeadsUpMin = HEADSUP_OPTS[(i + 1) % HEADSUP_OPTS.length];
+        this._saveConfig();
+        this._syncPrayerButtons();
+    }
+
+    _syncDhikrTimer() {
+        if (this._dhikrInterval) {
+            GLib.source_remove(this._dhikrInterval);
+            this._dhikrInterval = 0;
+        }
+        const mins = this._config.dhikrEveryMin;
+        if (!mins || mins <= 0)
+            return;
+        this._dhikrInterval = GLib.timeout_add_seconds(GLib.PRIORITY_LOW, mins * 60, () => {
+            if (!Main.layoutManager.primaryMonitor?.inFullscreen &&
+                !this._hubOpen && !this._pinned && !this._notification && !this._faith)
+                this._showNextRemembrance();
+            return GLib.SOURCE_CONTINUE;
+        });
+    }
+
+    _checkPrayerAlerts() {
+        const now = this._ensurePrayerTimes();
+        const nowMin = now.get_hour() * 60 + now.get_minute();
+        const headsUp = this._config.adhanHeadsUpMin || 0;
+
+        for (const p of PRAYER_LIST) {
+            if (!p.isPrayer)
+                continue;
+            const t = this._prayerTimes[p.key];
+            const diff = t - nowMin;
+            if (headsUp > 0 && diff === headsUp) {
+                const key = `${this._prayerDateKey}:${p.key}:headsup`;
+                if (!this._firedPrayerAlerts.has(key)) {
+                    this._firedPrayerAlerts.add(key);
+                    this.showFaith({
+                        kind: 'headsup',
+                        badge: 'قرب الأذان',
+                        text: `اقترب موعد أذان ${p.nameAr}`,
+                        ref: `متبقي ${toArabicDigits(headsUp)} دقائق · ${formatClock12(t)}`,
+                        durationMs: ADHAN_MS,
+                        showNextBtn: false,
+                    });
+                    return;
+                }
+            }
+            if (diff === 0) {
+                const key = `${this._prayerDateKey}:${p.key}:adhan`;
+                if (!this._firedPrayerAlerts.has(key)) {
+                    this._firedPrayerAlerts.add(key);
+                    this.showFaith({
+                        kind: 'adhan',
+                        badge: 'أذان',
+                        text: `حان الآن موعد أذان ${p.nameAr}`,
+                        ref: `حيَّ على الصلاة · ${formatClock12(t)}`,
+                        durationMs: ADHAN_MS,
+                        showNextBtn: false,
+                    });
+                    return;
+                }
+            }
+        }
+    }
+
+    _showNextRemembrance() {
+        const item = REMEMBRANCES[this._remIndex % REMEMBRANCES.length];
+        this._remIndex = (this._remIndex + 1) % REMEMBRANCES.length;
+        const body = item.kind === 'ayah' ? `﴿ ${item.text} ﴾` : item.text;
+        this.showFaith({
+            kind: item.kind,
+            badge: item.badge,
+            text: body,
+            ref: item.ref,
+            durationMs: FAITH_MS,
+            showNextBtn: true,
+        });
+    }
+
+    showFaith({ kind, badge, text, ref, durationMs = FAITH_MS, showNextBtn = true }) {
+        this._faith = { kind };
+        this._faithTotalMs = durationMs;
+        this._faithRemMs = durationMs;
+        this._faithBadgeText.text = badge;
+        this._faithNextBtn.visible = showNextBtn;
+
+        const isAyah = kind === 'ayah';
+        const isAdhan = kind === 'adhan' || kind === 'headsup';
+        const isDhikr = kind === 'dhikr';
+        this._faithBadgeIcon.icon_name = isAdhan ? 'preferences-system-notifications-symbolic' : 'weather-clear-night-symbolic';
+
+        for (const cls of ['di-faith-badge-gold', 'di-faith-badge-emerald'])
+            this._faithBadge.remove_style_class_name(cls);
+        this._faithBadge.add_style_class_name(isDhikr || kind === 'adhan' ? 'di-faith-badge-emerald' : 'di-faith-badge-gold');
+
+        if (isAyah)
+            this._faithText.add_style_class_name('di-faith-ayah');
+        else
+            this._faithText.remove_style_class_name('di-faith-ayah');
+
+        this._faithFill.set_style(`background-color: ${isDhikr || kind === 'adhan' ? '#34d399' : '#f5c451'};`);
+        this._faithText.text = text;
+        this._faithRef.text = ref || '';
+        this._faithRef.visible = !!ref;
+
+        this._faithFill.remove_all_transitions();
+        this._faithFill.scale_x = 1;
+        this._refresh(true);
+        this._setFaithPaused(this._pad.hover);
+    }
+
+    _setFaithPaused(paused) {
+        if (!this._faith)
+            return;
+        if (paused) {
+            if (this._faithStartedAt) {
+                const elapsedMs = (GLib.get_monotonic_time() - this._faithStartedAt) / 1000;
+                this._faithRemMs = Math.max(400, this._faithRemMs - elapsedMs);
+                this._faithStartedAt = 0;
+            }
+            this._timer('faith', null);
+            this._faithFill.remove_all_transitions();
+            this._faithFill.scale_x = Math.max(0, Math.min(1, this._faithRemMs / this._faithTotalMs));
+        } else {
+            this._faithStartedAt = GLib.get_monotonic_time();
+            const ms = Math.max(400, Math.round(this._faithRemMs));
+            this._faithFill.remove_all_transitions();
+            this._faithFill.scale_x = Math.max(0, Math.min(1, ms / this._faithTotalMs));
+            if (St.Settings.get().enable_animations) {
+                this._faithFill.ease({
+                    scale_x: 0, duration: ms, mode: Clutter.AnimationMode.LINEAR,
+                });
+            }
+            this._timer('faith', ms, () => this._dismissFaith());
+        }
+    }
+
+    _dismissFaith() {
+        this._timer('faith', null);
+        this._faithStartedAt = 0;
+        this._faith = null;
+        this._faithFill?.remove_all_transitions();
         this._refresh();
     }
 
@@ -1717,6 +2463,7 @@ class Island extends St.Widget {
                     this._focusSessions++;
                     this._focusRemSec = this._focusTotalSec;
                     this._syncFocusUi();
+                    this._boostHappyEyes(20);
                     this.showSmart({
                         iconName: 'emblem-ok-symbolic',
                         title: `Well done! Focus session ${this._focusSessions} complete`,
@@ -2311,8 +3058,11 @@ class Island extends St.Widget {
             return;
 
         const gicon = new Gio.ThemedIcon({ name: IconName || 'battery-symbolic' });
-        if (plugged !== prev.plugged)
+        if (plugged !== prev.plugged) {
+            if (plugged)
+                this._boostHappyEyes(10);
             this.showEvent(gicon, plugged ? 'Charging' : 'On battery', `${pct}%`, plugged ? GREEN : null);
+        }
         else if (State === S.FULLY_CHARGED && prev.State !== S.FULLY_CHARGED)
             this.showEvent(gicon, 'Fully charged', `${pct}%`, GREEN);
         else if (!plugged && LOW_LEVELS.some(t => prev.pct > t && pct <= t))
@@ -2761,7 +3511,7 @@ class Island extends St.Widget {
         this._cancellable.cancel();
         for (const id of Object.values(this._timers))
             if (id) GLib.source_remove(id);
-        for (const key of ['_progressId', '_focusInterval', '_wellnessInterval', '_eyeInterval', '_blinkTimeout', '_sysInterval']) {
+        for (const key of ['_progressId', '_focusInterval', '_wellnessInterval', '_eyeInterval', '_blinkTimeout', '_sysInterval', '_prayerAlertInterval', '_prayerTickInterval', '_dhikrInterval']) {
             if (this[key]) {
                 GLib.source_remove(this[key]);
                 this[key] = 0;

@@ -32,21 +32,10 @@
   spacing: 10px;
 }
 
-.di-eyes {
-  spacing: 5px;
-  padding: 0 4px;
-}
-.di-eye {
-  width: 9px;
-  height: 11px;
-  border-radius: 5px;
-  background-color: #f8fafc;
-}
-.di-pupil {
-  width: 5px;
-  height: 5px;
-  border-radius: 3px;
-  background-color: #090b10;
+.di-eyes-canvas {
+  width: 38px;
+  height: 22px;
+  margin: 0 2px;
 }
 
 .di-pill-timer {
@@ -373,7 +362,145 @@
   font-feature-settings: "tnum";
 }
 
-/* ---- Tab 4: Focus Timer & Wellness ---- */
+/* ---- Tab 4: Prayer Times (matches Nova Island 06-faith layout) ---- */
+.di-tab-prayer { spacing: 14px; padding: 2px 2px; }
+.di-prayer-list-col { spacing: 2px; }
+.di-prayer-row {
+  padding: 3px 10px;
+  border-radius: 8px;
+}
+.di-prayer-row-next {
+  background-color: rgba(52, 199, 89, 0.22);
+  border: 1px solid rgba(52, 199, 89, 0.34);
+}
+.di-prayer-time {
+  font-size: 11.5px;
+  font-feature-settings: "tnum";
+  color: rgba(235, 240, 248, 0.72);
+}
+.di-prayer-row-next .di-prayer-time {
+  font-weight: bold;
+  color: #ffffff;
+}
+.di-prayer-name {
+  font-size: 12.5px;
+  font-weight: bold;
+  color: rgba(235, 240, 248, 0.85);
+}
+.di-prayer-row-next .di-prayer-name {
+  color: #ffffff;
+}
+.di-prayer-footer {
+  font-size: 10px;
+  padding: 4px 6px 0;
+}
+
+.di-prayer-card {
+  width: 214px;
+  padding: 12px 14px;
+  spacing: 4px;
+  border-radius: 16px;
+  background-gradient-direction: vertical;
+  background-gradient-start: rgba(16, 68, 48, 0.72);
+  background-gradient-end: rgba(10, 32, 26, 0.78);
+  border: 1px solid rgba(52, 211, 153, 0.24);
+}
+.di-prayer-next-tag {
+  font-size: 10.5px;
+  font-weight: bold;
+  color: #6ee7b7;
+}
+.di-prayer-next-name {
+  font-size: 20px;
+  font-weight: bold;
+  color: #ffffff;
+}
+.di-prayer-countdown {
+  font-size: 21px;
+  font-weight: bold;
+  font-feature-settings: "tnum";
+  color: #ffffff;
+}
+.di-prayer-next-at {
+  font-size: 11px;
+  font-feature-settings: "tnum";
+  padding-bottom: 6px;
+}
+.di-prayer-ctrls { spacing: 5px; }
+.di-prayer-pill-btn {
+  padding: 4px 7px;
+  border-radius: 99px;
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  transition-duration: 120ms;
+}
+.di-prayer-pill-btn:hover { background-color: rgba(255, 255, 255, 0.16); }
+.di-prayer-pill-btn.di-prayer-pill-on {
+  background-color: rgba(52, 211, 153, 0.18);
+  border-color: rgba(52, 211, 153, 0.38);
+}
+.di-prayer-pill-text { font-size: 10px; font-weight: bold; color: #f8fafc; }
+.di-prayer-gold-btn {
+  padding: 4px 9px;
+  border-radius: 99px;
+  background-color: rgba(245, 196, 81, 0.20);
+  border: 1px solid rgba(245, 196, 81, 0.42);
+  transition-duration: 120ms;
+}
+.di-prayer-gold-btn:hover { background-color: rgba(245, 196, 81, 0.34); }
+.di-prayer-gold-text { font-size: 10.5px; font-weight: bold; color: #fde68a; }
+
+/* ---- Floating KFGQPC Hafs Remembrance & Adhan Capsule ---- */
+.di-faith {
+  width: 520px;
+  padding: 13px 20px 12px;
+  spacing: 8px;
+}
+.di-faith-top { spacing: 8px; }
+.di-faith-left-btns { spacing: 4px; }
+.di-faith-badge {
+  padding: 3px 11px;
+  spacing: 6px;
+  border-radius: 99px;
+}
+.di-faith-badge-gold {
+  background-color: rgba(245, 196, 81, 0.16);
+  border: 1px solid rgba(245, 196, 81, 0.32);
+  color: #f5c451;
+}
+.di-faith-badge-emerald {
+  background-color: rgba(52, 211, 153, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.34);
+  color: #34d399;
+}
+.di-faith-badge-text { font-size: 12px; font-weight: bold; }
+.di-faith-badge-icon { icon-size: 13px; }
+.di-faith-text {
+  font-family: "KFGQPC Hafs V3", "KacstQurn", serif;
+  font-size: 20px;
+  line-height: 1.55em;
+  color: #ffffff;
+  padding: 4px 8px;
+}
+.di-faith-text.di-faith-ayah {
+  font-size: 22px;
+}
+.di-faith-ref {
+  font-size: 12px;
+  padding-bottom: 4px;
+}
+.di-faith-track {
+  height: 3px;
+  border-radius: 2px;
+  background-color: rgba(255, 255, 255, 0.14);
+}
+.di-faith-fill {
+  height: 3px;
+  border-radius: 2px;
+  background-color: #f5c451;
+}
+
+/* ---- Tab 5: Focus Timer & Wellness ---- */
 .di-tab-focus { spacing: 14px; padding: 6px 4px 2px; }
 .di-focus-row { spacing: 16px; }
 .di-focus-left { spacing: 2px; }

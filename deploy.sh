@@ -4,7 +4,9 @@ set -euo pipefail
 UUID="dynamic-island@desktop"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EXT_DIR="${HOME}/.local/share/gnome-shell/extensions/${UUID}"
-FILES=(extension.js helpers.js stylesheet.css metadata.json)
+FILES=(extension.js helpers.js prayer.js stylesheet.css metadata.json)
+FONT_FILE="${SRC_DIR}/fonts/KFGQPC-Hafs-V30.ttf"
+FONT_DIR="${HOME}/.local/share/fonts"
 
 usage() {
     cat <<EOF
@@ -19,8 +21,20 @@ EOF
 validate() {
     if command -v node >/dev/null 2>&1; then
         node --check "${SRC_DIR}/helpers.js"
+        node --check "${SRC_DIR}/prayer.js"
         node --check "${SRC_DIR}/extension.js"
         node "${SRC_DIR}/test_helpers.js"
+    fi
+}
+
+install_font() {
+    if [[ -f "${FONT_FILE}" ]]; then
+        mkdir -p "${FONT_DIR}"
+        if [[ ! -f "${FONT_DIR}/KFGQPC-Hafs-V30.ttf" ]] || ! cmp -s "${FONT_FILE}" "${FONT_DIR}/KFGQPC-Hafs-V30.ttf"; then
+            cp "${FONT_FILE}" "${FONT_DIR}/KFGQPC-Hafs-V30.ttf"
+            command -v fc-cache >/dev/null 2>&1 && fc-cache -f "${FONT_DIR}" >/dev/null 2>&1 || true
+            echo "Installed KFGQPC Hafs Uthmanic font."
+        fi
     fi
 }
 
@@ -69,15 +83,16 @@ case "${MODE}" in
         OUT="${SRC_DIR}/${UUID}.shell-extension.zip"
         rm -f "${OUT}"
         if command -v zip >/dev/null 2>&1; then
-            (cd "${SRC_DIR}" && zip -q "${OUT}" "${FILES[@]}")
+            (cd "${SRC_DIR}" && zip -q "${OUT}" "${FILES[@]}" fonts/KFGQPC-Hafs-V30.ttf fonts/KFGQPC-LICENSE.txt)
         else
-            python3 -c "import zipfile, os; z=zipfile.ZipFile('${OUT}','w'); [z.write(os.path.join('${SRC_DIR}',f), f) for f in ['extension.js','helpers.js','stylesheet.css','metadata.json']]; z.close()"
+            python3 -c "import zipfile, os; z=zipfile.ZipFile('${OUT}','w'); [z.write(os.path.join('${SRC_DIR}',f), f) for f in ['extension.js','helpers.js','prayer.js','stylesheet.css','metadata.json','fonts/KFGQPC-Hafs-V30.ttf','fonts/KFGQPC-LICENSE.txt']]; z.close()"
         fi
         echo "Built package: ${OUT}"
         exit 0
         ;;
     --copy)
         validate
+        install_font
         mkdir -p "$(dirname "${EXT_DIR}")"
         rm -rf "${EXT_DIR}"
         mkdir -p "${EXT_DIR}"
@@ -88,6 +103,7 @@ case "${MODE}" in
         ;;
     --link)
         validate
+        install_font
         mkdir -p "$(dirname "${EXT_DIR}")"
         if [[ -L "${EXT_DIR}" ]]; then
             ln -sfn "${SRC_DIR}" "${EXT_DIR}"

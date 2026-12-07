@@ -344,10 +344,118 @@ function stepSpring(s, target, omega, zeta, dt) {
     }
 }
 
+// Realistic companion eye moods: lid curves, slant, pupil dilation, iris tint, and blink tempo.
+var EYE_MOODS = {
+    calm: {
+        label: 'Calm',
+        upperLid: 0.08,
+        lowerLid: 0.04,
+        slant: 0.0,
+        pupilScale: 1.0,
+        asymmetry: 0.0,
+        winkChance: 0.0,
+        blinkScale: 1.0,
+        iris: [0.22, 0.52, 0.72],
+    },
+    happy: {
+        label: 'Happy',
+        upperLid: 0.04,
+        lowerLid: 0.44,
+        slant: -0.06,
+        pupilScale: 1.15,
+        asymmetry: 0.0,
+        winkChance: 0.15,
+        blinkScale: 0.9,
+        iris: [0.18, 0.72, 0.56],
+    },
+    focused: {
+        label: 'Focus',
+        upperLid: 0.24,
+        lowerLid: 0.14,
+        slant: 0.28,
+        pupilScale: 0.92,
+        asymmetry: 0.0,
+        winkChance: 0.0,
+        blinkScale: 0.85,
+        iris: [0.16, 0.68, 0.84],
+    },
+    curious: {
+        label: 'Curious',
+        upperLid: 0.0,
+        lowerLid: 0.0,
+        slant: -0.10,
+        pupilScale: 1.22,
+        asymmetry: 0.18,
+        winkChance: 0.0,
+        blinkScale: 0.85,
+        iris: [0.24, 0.74, 0.92],
+    },
+    playful: {
+        label: 'Playful',
+        upperLid: 0.10,
+        lowerLid: 0.28,
+        slant: -0.05,
+        pupilScale: 1.12,
+        asymmetry: 0.10,
+        winkChance: 0.45,
+        blinkScale: 0.9,
+        iris: [0.26, 0.76, 0.58],
+    },
+    sleepy: {
+        label: 'Sleepy',
+        upperLid: 0.54,
+        lowerLid: 0.12,
+        slant: -0.22,
+        pupilScale: 0.80,
+        asymmetry: 0.0,
+        winkChance: 0.0,
+        blinkScale: 2.3,
+        iris: [0.34, 0.48, 0.62],
+    },
+    alert: {
+        label: 'Alert',
+        upperLid: 0.0,
+        lowerLid: 0.0,
+        slant: 0.16,
+        pupilScale: 0.84,
+        asymmetry: 0.0,
+        winkChance: 0.0,
+        blinkScale: 0.75,
+        iris: [0.95, 0.60, 0.14],
+    },
+};
+
+var EYE_MOOD_ORDER = ['auto', 'calm', 'happy', 'focused', 'curious', 'playful', 'sleepy', 'alert', 'off'];
+
+// Resolve live companion mood when configured to 'auto' (or pass through explicit mood).
+function resolveEyeMood(mode, ctx) {
+    if (mode === 'off')
+        return 'off';
+    if (mode && mode !== 'auto' && EYE_MOODS[mode])
+        return mode;
+    const c = ctx || {};
+    if (c.micActive || c.criticalBattery || (c.cpuTemp !== null && c.cpuTemp >= 85))
+        return 'alert';
+    if (c.happyBoost)
+        return 'happy';
+    if (c.focusRunning)
+        return 'focused';
+    if (c.cursorClose)
+        return 'curious';
+    if (c.lowBattery || (typeof c.hour === 'number' && (c.hour >= 23 || c.hour < 5)))
+        return 'sleepy';
+    if (c.ambientMood && EYE_MOODS[c.ambientMood])
+        return c.ambientMood;
+    return 'calm';
+}
+
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         THEMES,
         THEME_ORDER,
+        EYE_MOODS,
+        EYE_MOOD_ORDER,
+        resolveEyeMood,
         evalMathExpr,
         classifyClipboard,
         formatDuration,
