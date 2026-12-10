@@ -257,6 +257,33 @@ function formatBytes(bytes) {
     return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
+// Compact token count: 950 -> "950", 12_345 -> "12.3k", 4_500_000 -> "4.5M".
+function formatTokens(n) {
+    if (!Number.isFinite(n) || n < 0)
+        return '0';
+    if (n < 1000)
+        return `${Math.round(n)}`;
+    for (const [div, unit] of [[1e9, 'B'], [1e6, 'M'], [1e3, 'k']]) {
+        if (n >= div) {
+            const v = n / div;
+            return `${v >= 100 ? v.toFixed(0) : v.toFixed(1)}${unit}`;
+        }
+    }
+    return `${n}`;
+}
+
+// Short human span: 40 -> "<1m", 720 -> "12m", 4320 -> "1h 12m", 200000 -> "2d".
+function formatSpan(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    if (s >= 86400)
+        return `${Math.floor(s / 86400)}d`;
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (h > 0)
+        return m > 0 ? `${h}h ${m}m` : `${h}h`;
+    return m > 0 ? `${m}m` : '<1m';
+}
+
 // Parse first line of /proc/stat -> { idle, total }
 function parseProcStatLine(line) {
     if (!line || !line.startsWith('cpu '))
@@ -449,6 +476,18 @@ function resolveEyeMood(mode, ctx) {
     return 'calm';
 }
 
+// Compute final sliding-pill indicator geometry after every other tab label collapses to 0.
+function tabIndicatorTarget(tabs, targetIdx, targetLabelW) {
+    let shift = 0;
+    for (let i = 0; i < targetIdx; i++)
+        shift += tabs[i].labelW;
+    const t = tabs[targetIdx];
+    return {
+        x: t.x - shift,
+        width: t.width + (targetLabelW - t.labelW),
+    };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         THEMES,
@@ -456,10 +495,13 @@ if (typeof module !== 'undefined' && module.exports) {
         EYE_MOODS,
         EYE_MOOD_ORDER,
         resolveEyeMood,
+        tabIndicatorTarget,
         evalMathExpr,
         classifyClipboard,
         formatDuration,
         formatBytes,
+        formatTokens,
+        formatSpan,
         parseProcStatLine,
         cpuPercent,
         parseMemInfo,

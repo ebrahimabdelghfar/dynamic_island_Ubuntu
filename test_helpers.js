@@ -76,6 +76,32 @@ assert.strictEqual(h.resolveEyeMood('auto', { hour: 1 }), 'sleepy');
 assert.strictEqual(h.resolveEyeMood('auto', { happyBoost: true }), 'happy');
 assert.strictEqual(h.resolveEyeMood('auto', { hour: 14, ambientMood: 'playful' }), 'playful');
 
+// Sliding tab indicator target geometry (left->right, right->left, mid-flight rapid switch)
+const tabsLR = [
+    { x: 0, width: 76, labelW: 42 },
+    { x: 78, width: 34, labelW: 0 },
+    { x: 114, width: 34, labelW: 0 },
+];
+assert.deepStrictEqual(h.tabIndicatorTarget(tabsLR, 2, 38), { x: 72, width: 72 });
+assert.deepStrictEqual(h.tabIndicatorTarget(tabsLR, 0, 42), { x: 0, width: 76 });
+const tabsMidFlight = [
+    { x: 0, width: 54, labelW: 20 },
+    { x: 56, width: 34, labelW: 0 },
+    { x: 92, width: 58, labelW: 24 },
+];
+assert.deepStrictEqual(h.tabIndicatorTarget(tabsMidFlight, 1, 36), { x: 36, width: 70 });
+
+assert.strictEqual(h.formatTokens(950), '950');
+assert.strictEqual(h.formatTokens(12345), '12.3k');
+assert.strictEqual(h.formatTokens(4500000), '4.5M');
+assert.strictEqual(h.formatTokens(226979420), '227M');
+assert.strictEqual(h.formatTokens(NaN), '0');
+assert.strictEqual(h.formatSpan(40), '<1m');
+assert.strictEqual(h.formatSpan(720), '12m');
+assert.strictEqual(h.formatSpan(4320), '1h 12m');
+assert.strictEqual(h.formatSpan(7200), '2h');
+assert.strictEqual(h.formatSpan(200000), '2d');
+
 console.log('All helper self-checks passed.');
 
 // Prayer times & remembrance self-checks

@@ -90,7 +90,7 @@
   background-color: #f472b6;
 }
 
-/* ---- expanded Nova Hub (matches Nova Island capsule proportions) ---- */
+/* ---- expanded Hub ---- */
 .di-hub {
   width: 548px;
   padding: 14px 18px 16px;
@@ -101,59 +101,50 @@
   spacing: 10px;
 }
 
-.di-status-pill {
-  padding: 4px 11px;
-  spacing: 6px;
-  border-radius: 99px;
-  background-color: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-}
-.di-status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 4px;
-  background-color: #38bdf8;
-}
-.di-status-text {
-  font-size: 11.5px;
-  font-weight: bold;
-  color: rgba(248, 250, 252, 0.92);
-  max-width: 96px;
-}
-
 /* Segmented tab capsule */
 .di-tabs {
   padding: 3px;
-  spacing: 2px;
   border-radius: 99px;
   background-color: rgba(0, 0, 0, 0.34);
   border: 1px solid rgba(255, 255, 255, 0.09);
 }
-.di-tab {
-  padding: 5px 9px;
+.di-tabs-row {
+  spacing: 2px;
+}
+.di-tab-indicator {
   border-radius: 99px;
+  background-color: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.di-tab {
+  padding: 5px 10px;
+  border-radius: 99px;
+  border: 1px solid transparent;
   color: rgba(235, 240, 248, 0.68);
-  transition-duration: 120ms;
+  transition-duration: 150ms;
 }
 .di-tab:hover {
   background-color: rgba(255, 255, 255, 0.08);
   color: #ffffff;
 }
 .di-tab.di-tab-active {
-  padding: 5px 12px;
-  background-color: rgba(255, 255, 255, 0.15);
-  border: 1px solid rgba(255, 255, 255, 0.14);
   color: #ffffff;
 }
-.di-tab-inner { spacing: 5px; }
+.di-tab.di-tab-active:hover {
+  background-color: transparent;
+}
+.di-tab-inner { spacing: 0px; }
 .di-tab-icon { icon-size: 14px; }
 .di-tab-label {
+  padding-left: 5px;
+  padding-right: 2px;
   font-size: 11.5px;
   font-weight: bold;
 }
 .di-tab-badge {
   width: 5px;
   height: 5px;
+  margin-left: 4px;
   border-radius: 3px;
   background-color: #f472b6;
 }
@@ -362,7 +353,7 @@
   font-feature-settings: "tnum";
 }
 
-/* ---- Tab 4: Prayer Times (matches Nova Island 06-faith layout) ---- */
+/* ---- Tab 4: Prayer Times ---- */
 .di-tab-prayer { spacing: 14px; padding: 2px 2px; }
 .di-prayer-list-col { spacing: 2px; }
 .di-prayer-row {
@@ -668,3 +659,42 @@
 .di-notif-text { spacing: 2px; }
 .di-notif-title { font-weight: bold; font-size: 14px; }
 .di-notif-body { font-size: 13px; }
+
+/* Idle glance (pill rotates clock -> one line per tab) */
+.di-idle-main { spacing: 10px; }
+.di-glance { spacing: 7px; }
+.di-glance-icon { icon-size: 14px; color: #38bdf8; }
+.di-glance-text {
+  font-size: 12px;
+  font-weight: bold;
+  max-width: 300px;
+  font-feature-settings: "tnum";
+}
+
+/* Claude tab */
+.di-tab-claude { spacing: 10px; padding: 4px 2px; }
+.di-claude-pct {
+  font-size: 22px;
+  font-weight: bold;
+  font-feature-settings: "tnum";
+}
+.di-claude-track {
+  height: 6px;
+  margin: 4px 0 2px;
+  border-radius: 3px;
+  background-color: rgba(255, 255, 255, 0.10);
+}
+.di-claude-fill {
+  height: 6px;
+  border-radius: 3px;
+  background-color: #38bdf8;
+}
+.di-claude-reset { font-size: 10.5px; }
+.di-claude-tokens { font-size: 11px; padding: 0 2px; }
+
+/* Alerts tab (notification history) */
+.di-tab-notifs { spacing: 8px; padding: 4px 2px; min-width: 460px; }
+.di-notif-scroll { max-height: 196px; }
+.di-notif-row-text { spacing: 1px; }
+.di-notif-row-icon { icon-size: 20px; }
+.di-notif-row-line { max-width: 380px; }

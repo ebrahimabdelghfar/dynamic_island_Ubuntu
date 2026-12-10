@@ -4,7 +4,7 @@ set -euo pipefail
 UUID="dynamic-island@desktop"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EXT_DIR="${HOME}/.local/share/gnome-shell/extensions/${UUID}"
-FILES=(extension.js helpers.js prayer.js stylesheet.css metadata.json)
+FILES=(extension.js helpers.js prayer.js claude_usage.py icons/claude-symbolic.svg stylesheet.css metadata.json)
 FONT_FILE="${SRC_DIR}/fonts/KFGQPC-Hafs-V30.ttf"
 FONT_DIR="${HOME}/.local/share/fonts"
 
@@ -85,7 +85,7 @@ case "${MODE}" in
         if command -v zip >/dev/null 2>&1; then
             (cd "${SRC_DIR}" && zip -q "${OUT}" "${FILES[@]}" fonts/KFGQPC-Hafs-V30.ttf fonts/KFGQPC-LICENSE.txt)
         else
-            python3 -c "import zipfile, os; z=zipfile.ZipFile('${OUT}','w'); [z.write(os.path.join('${SRC_DIR}',f), f) for f in ['extension.js','helpers.js','prayer.js','stylesheet.css','metadata.json','fonts/KFGQPC-Hafs-V30.ttf','fonts/KFGQPC-LICENSE.txt']]; z.close()"
+            python3 -c "import zipfile, os; z=zipfile.ZipFile('${OUT}','w'); [z.write(os.path.join('${SRC_DIR}',f), f) for f in ['extension.js','helpers.js','prayer.js','claude_usage.py','icons/claude-symbolic.svg','stylesheet.css','metadata.json','fonts/KFGQPC-Hafs-V30.ttf','fonts/KFGQPC-LICENSE.txt']]; z.close()"
         fi
         echo "Built package: ${OUT}"
         exit 0
@@ -97,6 +97,7 @@ case "${MODE}" in
         rm -rf "${EXT_DIR}"
         mkdir -p "${EXT_DIR}"
         for f in "${FILES[@]}"; do
+            mkdir -p "$(dirname "${EXT_DIR}/${f}")"
             cp "${SRC_DIR}/${f}" "${EXT_DIR}/${f}"
         done
         reload_shell

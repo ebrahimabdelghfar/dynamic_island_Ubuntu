@@ -1,9 +1,9 @@
 'use strict';
-// Dynamic Island (Nova Edition) for GNOME Shell 42 (Linux).
+// Dynamic Island for GNOME Shell 42 (Linux).
 // GPU-shaded floating glass capsule at top centre with damped spring physics:
-//   idle (time, date, cursor-tracking Nova eyes, live badges)
+//   idle (time, date, cursor-tracking eyes, live badges)
 //   media (compact cover + time + accent waveform)
-//   hub (expanded Nova capsule: Music + Volume, Apps, Shelf/Clipboard, Focus, System/Themes)
+//   hub (expanded capsule: Music + Volume, Apps, Shelf/Clipboard, Focus, System/Themes)
 //   smart (clipboard math/color/URL actions, downloads, mic privacy, focus celebration)
 //   notif (incoming notification banner) · event (power/network) · osd (volume/brightness)
 
@@ -24,9 +24,12 @@ const {
     EYE_MOODS,
     EYE_MOOD_ORDER,
     resolveEyeMood,
+    tabIndicatorTarget,
     classifyClipboard,
     formatDuration,
     formatBytes,
+    formatTokens,
+    formatSpan,
     parseProcStatLine,
     cpuPercent,
     parseMemInfo,
@@ -69,6 +72,10 @@ const OSD_MS = 1500;
 const EVENT_MS = 3000;
 const PEEK_MS = 3500;
 const WELLNESS_SEC = 20 * 60;
+const GLANCE_MS = 5000;
+const NOTIF_HISTORY_MAX = 30;
+const CLAUDE_GICON = Gio.FileIcon.new(Gio.File.new_for_path(
+    GLib.build_filenamev([Me.path, 'icons', 'claude-symbolic.svg'])));
 const GREEN = '#34c759';
 const RED = '#ff453a';
 const BLUE = '#38bdf8';
@@ -150,7 +157,9 @@ uniform vec4 glow_rgba;
 uniform float rim_w;
 `;
 const PILL_CODE = `
-vec2 p = cogl_tex_coord_in[0].xy * canvas;
+// Offscreen FBO is padded by Clutter (_clutter_actor_box_enlarge_for_effects):
+// it spans actor-local [-2, canvas + 1], so map texcoords back to actor pixels.
+vec2 p = cogl_tex_coord_in[0].xy * (canvas + 3.0) - 2.0;
 vec2 hs = pill.zw * 0.5;
 vec2 q = abs(p - vec2(pill.x, pill.y + hs.y)) - hs + radius;
 float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
@@ -272,6 +281,15 @@ class Island extends St.Widget {
         this._cpuTempPath = undefined;
         this._gpuSource = undefined;
         this._gpuBusy = false;
+        this._tabIndLater = 0;
+        this._tabAnimGen = 0;
+        this._notifHistory = [];
+        this._claudeUsage = null;
+        this._claudeInterval = 0;
+        this._glance = null;
+        this._glanceIdx = 0;
+        this._glancePrevCpu = null;
+        this._tabAnimActive = false;
 
         this._bg = new St.Widget({ style_class: 'di-pill', width: CANVAS_W, height: CANVAS_H });
         this._pill = new PillEffect();
@@ -510,8 +528,21 @@ class Island extends St.Widget {
             style_class: 'di-dot', y_align: Clutter.ActorAlign.CENTER, visible: false,
         });
 
-        v.add_child(this._idleTime);
-        v.add_child(this._idleDate);
+        // Glance: rotating one-line summary of another tab (see _nextGlance).
+        this._glanceIcon = new St.Icon({ style_class: 'di-glance-icon', y_align: Clutter.ActorAlign.CENTER });
+        this._glanceText = label('di-glance-text');
+        this._glanceText.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        this._glanceBox = this._box('di-glance');
+        this._glanceBox.add_child(this._glanceIcon);
+        this._glanceBox.add_child(this._glanceText);
+        this._glanceBox.visible = false;
+
+        this._idleMain = this._box('di-idle-main');
+        this._idleMain.add_child(this._idleTime);
+        this._idleMain.add_child(this._idleDate);
+        this._idleMain.add_child(this._glanceBox);
+
+        v.add_child(this._idleMain);
         v.add_child(this._eyesWrap);
         v.add_child(this._idleTimerChip);
         v.add_child(this._idleMicDot);
@@ -538,7 +569,7 @@ class Island extends St.Widget {
         return v;
     }
 
-    // Signature Nova Island expanded capsule (header status + segmented tabs + clock + active tab page).
+    // Expanded hub capsule (animated segmented tabs + clock + active tab page).
     _buildHub() {
         const v = this._box('di-hub', true);
 
@@ -546,16 +577,32 @@ class Island extends St.Widget {
         const header = this._box('di-hub-header');
         header.x_align = Clutter.ActorAlign.FILL;
 
-        // Left status chip
-        const badge = this._box('di-status-pill');
-        this._statusDot = new St.Widget({ style_class: 'di-status-dot', y_align: Clutter.ActorAlign.CENTER });
-        this._statusText = label('di-status-text', 'Nova');
-        badge.add_child(this._statusDot);
-        badge.add_child(this._statusText);
+        // Segmented tab bar with sliding pill indicator
+        const tabWrap = new St.Widget({
+            style_class: 'di-tabs',
+            x_expand: true,
+            x_align: Clutter.ActorAlign.START,
+            y_align: Clutter.ActorAlign.CENTER,
+            layout_manager: new Clutter.BinLayout(),
+        });
+        this._tabIndicator = new St.Widget({
+            style_class: 'di-tab-indicator',
+            // Clutter.BinLayout forces CENTER alignment unless expand is true on each axis.
+            x_expand: true,
+            y_expand: true,
+            x_align: Clutter.ActorAlign.START,
+            y_align: Clutter.ActorAlign.FILL,
+            visible: false,
+        });
+        this._tabRow = this._box('di-tabs-row');
+        this._tabRow.x_expand = true;
+        this._tabRow.y_expand = true;
+        this._tabRow.x_align = Clutter.ActorAlign.START;
+        this._tabRow.y_align = Clutter.ActorAlign.FILL;
+        tabWrap.add_child(this._tabIndicator);
+        tabWrap.add_child(this._tabRow);
 
-        // Center segmented tab bar
-        const tabBar = this._box('di-tabs');
-        tabBar.x_expand = true;
+        this._tabOrder = [];
         this._tabButtons = {};
         const tabDefs = [
             ['music', 'audio-x-generic-symbolic', 'Music'],
@@ -563,22 +610,41 @@ class Island extends St.Widget {
             ['shelf', 'folder-download-symbolic', 'Shelf'],
             ['prayer', 'weather-clear-night-symbolic', 'Prayer'],
             ['focus', 'alarm-symbolic', 'Focus'],
+            ['claude', CLAUDE_GICON, 'Claude'],
+            ['notifs', 'preferences-system-notifications-symbolic', 'Alerts'],
             ['system', 'utilities-system-monitor-symbolic', 'System'],
         ];
         for (const [id, iconName, title] of tabDefs) {
+            this._tabOrder.push(id);
             const inner = this._box('di-tab-inner');
-            const ic = icon(iconName, 'di-tab-icon');
+            const ic = typeof iconName === 'string' ? icon(iconName, 'di-tab-icon')
+                : new St.Icon({ gicon: iconName, style_class: 'di-tab-icon' });
+            ic.set_pivot_point(0.5, 0.5);
             const lbl = label('di-tab-label', title);
+            lbl.x_align = Clutter.ActorAlign.START;
+            lbl.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+            lbl.clutter_text.line_wrap = false;
+            lbl.clutter_text.single_line_mode = true;
+            const lblBox = new St.Bin({
+                x_align: Clutter.ActorAlign.START,
+                y_align: Clutter.ActorAlign.CENTER,
+                clip_to_allocation: true,
+                child: lbl,
+            });
             const dot = new St.Widget({
                 style_class: 'di-tab-badge', y_align: Clutter.ActorAlign.START, visible: false,
             });
             inner.add_child(ic);
-            inner.add_child(lbl);
+            inner.add_child(lblBox);
             inner.add_child(dot);
             const btn = new St.Button({ style_class: 'di-tab', child: inner, can_focus: true });
             btn.connect('clicked', () => this._selectTab(id));
-            tabBar.add_child(btn);
-            this._tabButtons[id] = { btn, lbl, dot };
+            btn.connect('notify::allocation', () => {
+                if (this._activeTab === id)
+                    this._queueTabIndicatorSync();
+            });
+            this._tabRow.add_child(btn);
+            this._tabButtons[id] = { btn, ic, lbl, lblBox, dot };
         }
 
         // Right: stacked time + date (clicks toggle GNOME calendar) + pin + close
@@ -615,8 +681,7 @@ class Island extends St.Widget {
         rightGroup.add_child(this._pinBtn);
         rightGroup.add_child(closeBtn);
 
-        header.add_child(badge);
-        header.add_child(tabBar);
+        header.add_child(tabWrap);
         header.add_child(rightGroup);
         v.add_child(header);
 
@@ -627,6 +692,8 @@ class Island extends St.Widget {
             shelf: this._buildTabShelf(),
             prayer: this._buildTabPrayer(),
             focus: this._buildTabFocus(),
+            claude: this._buildTabClaude(),
+            notifs: this._buildTabNotifs(),
             system: this._buildTabSystem(),
         };
         this._tabStack = new St.Widget({
@@ -1118,7 +1185,7 @@ class Island extends St.Widget {
         this._batVal = makeCard('Power', 'AC');
         this._privVal = makeCard('Privacy', 'Clear');
 
-        // Bottom row: GPU Theme picker + Nova eyes toggle
+        // Bottom row: GPU Theme picker + eyes toggle
         const themeRow = this._box('di-theme-row');
         themeRow.x_align = Clutter.ActorAlign.FILL;
         this._themeButtons = {};
@@ -1144,6 +1211,76 @@ class Island extends St.Widget {
 
         root.add_child(stats);
         root.add_child(themeRow);
+        return root;
+    }
+
+    // Claude plan usage meters (5h session + weekly) and local token totals.
+    _buildTabClaude() {
+        const root = this._box('di-tab-claude', true);
+        root.x_align = Clutter.ActorAlign.FILL;
+        const row = this._box('di-stats-row');
+        row.x_align = Clutter.ActorAlign.FILL;
+        const makeMeter = title => {
+            const card = this._box('di-stat-card', true);
+            card.x_expand = true;
+            card.x_align = Clutter.ActorAlign.FILL;
+            const key = label('di-stat-key di-dim', title);
+            const pct = label('di-claude-pct', '—');
+            const reset = label('di-claude-reset di-dim', '');
+            for (const l of [key, pct, reset])
+                l.x_align = Clutter.ActorAlign.START;
+            const track = new St.Widget({
+                style_class: 'di-claude-track', x_expand: true, layout_manager: new Clutter.BinLayout(),
+            });
+            // BinLayout children need expand set or their FILL alignment is overridden to CENTER.
+            const fill = new St.Widget({
+                style_class: 'di-claude-fill', x_expand: true, y_expand: true,
+                x_align: Clutter.ActorAlign.FILL, y_align: Clutter.ActorAlign.FILL, scale_x: 0,
+            });
+            fill.set_pivot_point(0, 0.5);
+            track.add_child(fill);
+            card.add_child(key);
+            card.add_child(pct);
+            card.add_child(track);
+            card.add_child(reset);
+            row.add_child(card);
+            return { pct, fill, reset };
+        };
+        this._claudeSession = makeMeter('Current session · 5h');
+        this._claudeWeek = makeMeter('Weekly · all models');
+        this._claudeTokens = label('di-claude-tokens di-dim', 'Reading Claude Code usage…');
+        this._claudeTokens.x_align = Clutter.ActorAlign.START;
+        root.add_child(row);
+        root.add_child(this._claudeTokens);
+        return root;
+    }
+
+    // Notification history with per-item dismiss and Clear all (also clears GNOME's tray).
+    _buildTabNotifs() {
+        const root = this._box('di-tab-notifs', true);
+        root.x_align = Clutter.ActorAlign.FILL;
+        const hdr = this._box('di-shelf-hdr');
+        hdr.x_align = Clutter.ActorAlign.FILL;
+        hdr.add_child(icon('preferences-system-notifications-symbolic', 'di-shelf-hdr-icon'));
+        this._notifCount = label('di-shelf-title', 'Notifications');
+        this._notifCount.x_expand = true;
+        hdr.add_child(this._notifCount);
+        const clearBtn = new St.Button({
+            style_class: 'di-link-btn', child: label('di-link-text', 'Clear all'), can_focus: true,
+        });
+        clearBtn.connect('clicked', () => this._clearNotifs());
+        hdr.add_child(clearBtn);
+
+        this._notifList = this._box('di-shelf-list', true);
+        this._notifList.x_align = Clutter.ActorAlign.FILL;
+        const scroll = new St.ScrollView({
+            style_class: 'di-notif-scroll', x_expand: true, overlay_scrollbars: true,
+            hscrollbar_policy: St.PolicyType.NEVER, vscrollbar_policy: St.PolicyType.AUTOMATIC,
+        });
+        scroll.add_actor(this._notifList);
+        root.add_child(hdr);
+        root.add_child(scroll);
+        this._renderNotifList();
         return root;
     }
 
@@ -1261,23 +1398,177 @@ class Island extends St.Widget {
 
     // ---- tab & hub state -------------------------------------------------
 
+    _queueTabIndicatorSync() {
+        if (this._tabAnimActive || this._tabIndLater || !this._tabIndicator)
+            return;
+        const btn = this._tabButtons?.[this._activeTab]?.btn;
+        if (!btn || btn.width <= 0 || btn.height <= 0)
+            return;
+        const x = btn.x;
+        const w = btn.width;
+        const h = btn.height;
+        if (this._tabIndicator.visible &&
+            Math.abs(this._tabIndicator.translation_x - x) < 0.5 &&
+            Math.abs(this._tabIndicator.width - w) < 0.5 &&
+            Math.abs(this._tabIndicator.height - h) < 0.5)
+            return;
+        // Defer outside allocation to avoid Clutter re-entrant relayout warnings.
+        this._tabIndLater = Meta.later_add(Meta.LaterType.BEFORE_REDRAW, () => {
+            this._tabIndLater = 0;
+            if (this._tabAnimActive || !this._tabIndicator)
+                return false;
+            const cur = this._tabButtons?.[this._activeTab]?.btn;
+            if (!cur)
+                return false;
+            // actor.x reads 0 while a relayout is pending (e.g. right after lblBox.set_width(-1)),
+            // which flashed the pill over the first (Music) tab; get_allocation_box() flushes layout first.
+            const box = cur.get_allocation_box();
+            const [w, h] = box.get_size();
+            if (w > 0 && h > 0)
+                this._tabIndicator.set({ translation_x: box.x1, width: w, height: h, visible: true });
+            return false;
+        });
+    }
+
     _selectTab(id, resize = true) {
         if (!this._tabPages[id])
             return;
+        const prevId = this._activeTab;
+        const sameTab = prevId === id;
         this._activeTab = id;
-        for (const [tid, page] of Object.entries(this._tabPages)) {
-            const active = tid === id;
-            page.visible = active;
-            const tb = this._tabButtons[tid];
-            if (active) {
-                tb.btn.add_style_class_name('di-tab-active');
-                tb.lbl.visible = true;
-            } else {
-                tb.btn.remove_style_class_name('di-tab-active');
-                tb.lbl.visible = false;
-            }
+        const gen = ++this._tabAnimGen;
+
+        const targetTb = this._tabButtons[id];
+        const [, rawNatW] = targetTb.lbl.get_preferred_width(-1);
+        const targetLabelW = Math.ceil(rawNatW);
+        const animate = !sameTab && !!prevId && this._view === 'hub' &&
+            this._tabRow.mapped && St.Settings.get().enable_animations &&
+            targetTb.btn.width > 0 && targetLabelW > 0;
+
+        if (this._tabIndLater) {
+            Meta.later_remove(this._tabIndLater);
+            this._tabIndLater = 0;
         }
-        this._syncStatusPill();
+
+        if (animate) {
+            const tabsState = this._tabOrder.map(tid => {
+                const tb = this._tabButtons[tid];
+                const box = tb.btn.get_allocation_box();
+                return {
+                    x: box.x1,
+                    width: box.get_width(),
+                    labelW: Math.max(0, tb.lblBox.width),
+                    opacity: tb.lblBox.opacity,
+                };
+            });
+            const targetIdx = this._tabOrder.indexOf(id);
+            const prevIdx = this._tabOrder.indexOf(prevId);
+            const target = tabIndicatorTarget(tabsState, targetIdx, targetLabelW);
+
+            const curIndX = this._tabIndicator.visible
+                ? this._tabIndicator.translation_x : this._tabButtons[prevId].btn.x;
+            const curIndW = this._tabIndicator.visible
+                ? this._tabIndicator.width : this._tabButtons[prevId].btn.width;
+
+            this._tabAnimActive = true;
+            this._tabIndicator.remove_all_transitions();
+            this._tabIndicator.set({ translation_x: curIndX, width: curIndW, height: targetTb.btn.height, visible: true });
+            this._tabIndicator.ease({
+                translation_x: target.x,
+                width: target.width,
+                duration: 240,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                onStopped: () => {
+                    if (this._tabAnimGen !== gen)
+                        return;
+                    this._tabAnimActive = false;
+                    this._queueTabIndicatorSync();
+                },
+            });
+
+            this._tabOrder.forEach((tid, i) => {
+                const tb = this._tabButtons[tid];
+                const active = tid === id;
+                const st = tabsState[i];
+                tb.lblBox.remove_all_transitions();
+                tb.ic.remove_all_transitions();
+                if (active) {
+                    tb.btn.add_style_class_name('di-tab-active');
+                    tb.lblBox.set({ width: st.labelW, opacity: st.opacity });
+                    tb.lblBox.ease({
+                        width: targetLabelW,
+                        opacity: 255,
+                        duration: 240,
+                        mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                        onStopped: () => {
+                            if (this._tabAnimGen === gen && this._activeTab === tid)
+                                tb.lblBox.set_width(-1);
+                        },
+                    });
+                    tb.ic.set({ scale_x: 0.82, scale_y: 0.82 });
+                    tb.ic.ease({
+                        scale_x: 1,
+                        scale_y: 1,
+                        duration: 260,
+                        mode: Clutter.AnimationMode.EASE_OUT_BACK,
+                    });
+                } else {
+                    tb.btn.remove_style_class_name('di-tab-active');
+                    tb.ic.set({ scale_x: 1, scale_y: 1 });
+                    if (st.labelW > 0 || st.opacity > 0) {
+                        tb.lblBox.set({ width: st.labelW, opacity: st.opacity });
+                        tb.lblBox.ease({
+                            width: 0,
+                            opacity: 0,
+                            duration: 200,
+                            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                        });
+                    } else {
+                        tb.lblBox.set({ width: 0, opacity: 0 });
+                    }
+                }
+            });
+
+            const dir = targetIdx > prevIdx ? 1 : -1;
+            for (const [tid, page] of Object.entries(this._tabPages)) {
+                page.remove_all_transitions();
+                if (tid === id) {
+                    page.show();
+                    page.set({ opacity: 0, translation_x: dir * 12 });
+                    page.ease({
+                        opacity: 255,
+                        translation_x: 0,
+                        duration: 190,
+                        mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                    });
+                } else {
+                    page.set({ opacity: 255, translation_x: 0 });
+                    page.hide();
+                }
+            }
+        } else {
+            this._tabAnimActive = false;
+            this._tabIndicator.remove_all_transitions();
+            for (const [tid, page] of Object.entries(this._tabPages)) {
+                const active = tid === id;
+                page.remove_all_transitions();
+                page.set({ opacity: 255, translation_x: 0 });
+                page.visible = active;
+                const tb = this._tabButtons[tid];
+                tb.lblBox.remove_all_transitions();
+                tb.ic.remove_all_transitions();
+                tb.ic.set({ scale_x: 1, scale_y: 1 });
+                if (active) {
+                    tb.btn.add_style_class_name('di-tab-active');
+                    tb.lblBox.set_width(-1);
+                    tb.lblBox.opacity = 255;
+                } else {
+                    tb.btn.remove_style_class_name('di-tab-active');
+                    tb.lblBox.set({ width: 0, opacity: 0 });
+                }
+            }
+            this._queueTabIndicatorSync();
+        }
         this._syncSystemPoll();
         this._syncPrayerTick();
         this._syncBars();
@@ -1286,33 +1577,16 @@ class Island extends St.Widget {
             this._refreshDownloads();
         if (id === 'prayer')
             this._updatePrayerUi();
+        if (id === 'claude') {
+            this._renderClaude();
+            this._pollClaudeUsage(30);
+        }
+        if (id === 'notifs') {
+            this._tabButtons.notifs.dot.visible = false;
+            this._renderNotifList();
+        }
         if (resize && this._view === 'hub')
             this._resize();
-    }
-
-    _syncStatusPill() {
-        if (!this._statusText)
-            return;
-        if (this._micApps.length > 0) {
-            this._statusDot.set_style(`background-color: ${AMBER};`);
-            this._statusText.text = `${this._micApps[0]} · Mic`;
-            return;
-        }
-        if (this._activeTab === 'music' && this._player) {
-            const playing = this._player.status === 'Playing';
-            this._statusDot.set_style(`background-color: ${playing ? '#f472b6' : '#94a3b8'};`);
-            this._statusText.text = this._player._mprisProxy?.Identity || 'Player';
-            return;
-        }
-        if (this._focusRunning) {
-            this._statusDot.set_style(`background-color: ${GREEN};`);
-            this._statusText.text = `Focus ${formatDuration(this._focusRemSec)}`;
-            return;
-        }
-        const theme = THEMES[this._config.theme] || THEMES.glass;
-        this._statusDot.set_style(`background-color: ${theme.accent};`);
-        const names = { music: 'Nova Island', apps: 'Launcher', shelf: 'Shelf', prayer: 'Prayer', focus: 'Focus', system: 'System' };
-        this._statusText.text = names[this._activeTab] || 'Nova Island';
     }
 
     _syncPinButton() {
@@ -1340,7 +1614,7 @@ class Island extends St.Widget {
             const name = next === 'auto' ? 'Auto' : next === 'off' ? 'Off' : (EYE_MOODS[next]?.label || next);
             this.showSmart({
                 iconName: 'face-smile-symbolic',
-                title: `Nova eyes: ${name}`,
+                title: `Eyes: ${name}`,
                 durationMs: 1400,
             });
         }
@@ -1373,6 +1647,12 @@ class Island extends St.Widget {
         this._syncClock();
         this._refresh();
         this._syncEyesPoll();
+        this._pollClaudeUsage(0);
+        this._claudeInterval = GLib.timeout_add_seconds(GLib.PRIORITY_LOW, 60, () => {
+            const onTab = this._view === 'hub' && this._activeTab === 'claude';
+            this._pollClaudeUsage(onTab ? 60 : 300);
+            return GLib.SOURCE_CONTINUE;
+        });
     }
 
     _refresh(force = false) {
@@ -1397,6 +1677,7 @@ class Island extends St.Widget {
         this._syncSystemPoll();
         this._syncPrayerTick();
         this._syncEyesPoll();
+        this._syncGlance();
     }
 
     _show(name, force) {
@@ -1592,7 +1873,9 @@ class Island extends St.Widget {
                 this._cycleEyeMood(true);
             } else if (button === 1) {
                 this._hubOpen = true;
-                if (this._player)
+                if (this._glance?.tab)
+                    this._selectTab(this._glance.tab, false);
+                else if (this._player)
                     this._selectTab('music', false);
                 this._refresh();
             }
@@ -1635,7 +1918,7 @@ class Island extends St.Widget {
         return Clutter.EVENT_STOP;
     }
 
-    // ---- clock & Nova eyes -----------------------------------------------
+    // ---- clock & eyes ----------------------------------------------------
 
     _syncClock() {
         const now = GLib.DateTime.new_now_local();
@@ -2436,7 +2719,7 @@ class Island extends St.Widget {
         }
     }
 
-    // ---- focus timer & Nova wellness -------------------------------------
+    // ---- focus timer & wellness ------------------------------------------
 
     _setFocusMinutes(min) {
         this._config.focusMin = min;
@@ -2526,7 +2809,6 @@ class Island extends St.Widget {
         }
         if (this._tabButtons?.focus)
             this._tabButtons.focus.dot.visible = this._focusRunning;
-        this._syncStatusPill();
         if (this._view === 'idle' || this._view === 'media')
             this._resize();
     }
@@ -2665,7 +2947,6 @@ class Island extends St.Widget {
         this._mediaMicDot.visible = on;
         if (this._privVal)
             this._privVal.text = on ? `Mic · ${unique[0]}` : 'Clear';
-        this._syncStatusPill();
 
         if (!initial && started) {
             this.showSmart({
@@ -2832,6 +3113,281 @@ class Island extends St.Widget {
             this._batVal.text = `${this._powerState.pct}%${this._powerState.plugged ? ' ⚡' : ''}`;
     }
 
+    // ---- Claude usage ----------------------------------------------------
+
+    // Runs claude_usage.py unless the last run is younger than maxAgeSec
+    // (one usage API call per run; parsed session logs are cached on disk).
+    _pollClaudeUsage(maxAgeSec) {
+        const now = GLib.get_monotonic_time();
+        if (this._claudeBusy || now - (this._claudeAt ?? -Infinity) < Math.max(0, maxAgeSec - 5) * 1e6)
+            return;
+        this._claudeBusy = true;
+        this._claudeAt = now;
+        try {
+            const proc = Gio.Subprocess.new(
+                ['python3', GLib.build_filenamev([Me.path, 'claude_usage.py'])],
+                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+            proc.communicate_utf8_async(null, this._cancellable, (p, res) => {
+                this._claudeBusy = false;
+                try {
+                    const [, stdout] = p.communicate_utf8_finish(res);
+                    this._claudeUsage = JSON.parse(stdout);
+                    this._renderClaude();
+                } catch (_e) {}
+            });
+        } catch (_e) {
+            this._claudeBusy = false;
+        }
+    }
+
+    _renderClaude() {
+        const u = this._claudeUsage;
+        if (!u || !this._claudeSession)
+            return;
+        const lim = u.limits ?? {};
+        const meter = (m, l, fmt) => {
+            if (!l) {
+                m.pct.text = '—';
+                m.pct.set_style(null);
+                m.fill.scale_x = 0;
+                m.reset.text = 'Sign in to Claude Code for plan usage';
+                return;
+            }
+            const pct = Math.round(l.pct);
+            const c = pct >= 90 ? RED : pct >= 75 ? AMBER : null;
+            m.pct.text = `${pct}%`;
+            m.pct.set_style(c ? `color: ${c};` : null);
+            m.fill.set_style(c ? `background-color: ${c};` : null);
+            m.fill.ease({
+                scale_x: Math.min(1, Math.max(0, l.pct / 100)),
+                duration: 420, mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+            });
+            const reset = l.resets_at && GLib.DateTime.new_from_iso8601(l.resets_at, null);
+            m.reset.text = reset ? `Resets ${reset.to_local().format(fmt)}` : '';
+        };
+        meter(this._claudeSession, lim.session, '%-l:%M %p');
+        meter(this._claudeWeek, lim.week, '%a %-l:%M %p');
+        const total = t => t.input + t.output + t.cache_write + t.cache_read;
+        this._claudeTokens.text = `Claude Code tokens — today ${formatTokens(total(u.today))} ` +
+            `(${formatTokens(u.today.output)} out) · 7 days ${formatTokens(total(u.week))} ` +
+            `(${formatTokens(u.week.output)} out)`;
+    }
+
+    // ---- notification history --------------------------------------------
+
+    _recordNotif(notification, info) {
+        const old = this._notifHistory.find(e => e.notification === notification);
+        if (old) {
+            this._notifHistory = this._notifHistory.filter(e => e !== old);
+            this._forgetNotif(old, false);
+        }
+        const entry = { ...info, at: GLib.get_real_time(), notification };
+        entry.destroyId = notification.connect('destroy', () => (entry.notification = null));
+        this._notifHistory.unshift(entry);
+        for (const e of this._notifHistory.splice(NOTIF_HISTORY_MAX))
+            this._forgetNotif(e, false);
+        if (!(this._view === 'hub' && this._activeTab === 'notifs'))
+            this._tabButtons.notifs.dot.visible = true;
+        this._renderNotifList();
+    }
+
+    // Drop our handle on an entry's live notification; optionally close it in GNOME's tray too.
+    _forgetNotif(entry, closeLive) {
+        const n = entry.notification;
+        if (!n)
+            return;
+        entry.notification = null;
+        n.disconnect(entry.destroyId);
+        if (closeLive)
+            n.destroy(MessageTray.NotificationDestroyedReason.DISMISSED);
+    }
+
+    _removeNotifEntry(entry, closeLive) {
+        this._notifHistory = this._notifHistory.filter(e => e !== entry);
+        this._forgetNotif(entry, closeLive);
+        if (!this._notifHistory.length)
+            this._tabButtons.notifs.dot.visible = false;
+        this._renderNotifList();
+        if (this._view === 'hub')
+            this._resize();
+    }
+
+    _clearNotifs() {
+        for (const e of this._notifHistory)
+            this._forgetNotif(e, false);
+        this._notifHistory = [];
+        // Same as the Clear button in GNOME's calendar drop-down.
+        Main.panel.statusArea.dateMenu._messageList?._sectionList?.get_children()
+            .forEach(section => section.clear?.());
+        this._tabButtons.notifs.dot.visible = false;
+        this._renderNotifList();
+        if (this._view === 'hub')
+            this._resize();
+    }
+
+    _renderNotifList() {
+        if (!this._notifList)
+            return;
+        this._notifList.destroy_all_children();
+        const count = this._notifHistory.length;
+        this._notifCount.text = count ? `Notifications · ${count}` : 'Notifications';
+        if (!count) {
+            this._notifList.add_child(label('di-shelf-empty di-dim', 'No notifications'));
+            return;
+        }
+        const now = GLib.get_real_time();
+        for (const entry of this._notifHistory) {
+            const row = this._box('di-shelf-item-inner');
+            row.x_align = Clutter.ActorAlign.FILL;
+            row.add_child(new St.Icon({
+                gicon: entry.gicon, fallback_icon_name: 'preferences-system-notifications-symbolic',
+                style_class: 'di-notif-row-icon', y_align: Clutter.ActorAlign.CENTER,
+            }));
+            const text = this._box('di-notif-row-text', true);
+            text.x_expand = true;
+            text.x_align = Clutter.ActorAlign.FILL;
+            const title = label('di-shelf-item-text di-notif-row-line', entry.title);
+            const meta = label('di-shelf-item-meta di-notif-row-line di-dim',
+                [entry.app !== entry.title ? entry.app : '', `${formatSpan((now - entry.at) / 1e6)} ago`, entry.body]
+                    .filter(Boolean).join(' · '));
+            for (const l of [title, meta]) {
+                l.x_align = Clutter.ActorAlign.START;
+                l.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+                text.add_child(l);
+            }
+            row.add_child(text);
+            const close = new St.Button({
+                style_class: 'di-icon-btn', child: icon('window-close-symbolic', 'di-mini-icon'),
+                can_focus: true, y_align: Clutter.ActorAlign.CENTER,
+            });
+            close.connect('clicked', () => this._removeNotifEntry(entry, true));
+            row.add_child(close);
+
+            const btn = new St.Button({ style_class: 'di-shelf-item', child: row, can_focus: true, x_expand: true });
+            btn.connect('clicked', () => {
+                const n = entry.notification;
+                this._removeNotifEntry(entry, false);
+                if (n) {
+                    n.activate();
+                    this._collapseHub();
+                }
+            });
+            this._notifList.add_child(btn);
+        }
+    }
+
+    // ---- idle glance: pill rotates clock -> one line per tab ----------------
+
+    _syncGlance() {
+        const run = this.visible && this._view === 'idle';
+        if (run && !this._timers.glance) {
+            this._timer('glance', GLANCE_MS, () => this._nextGlance());
+        } else if (!run && (this._timers.glance || this._glance)) {
+            this._timer('glance', null);
+            this._glanceIdx = 0;
+            this._applyGlance(null, false);
+        }
+    }
+
+    _nextGlance() {
+        const items = this._glanceItems();
+        this._glanceIdx = (this._glanceIdx + 1) % items.length;
+        this._applyGlance(items[this._glanceIdx], true);
+        this._timer('glance', GLANCE_MS, () => this._nextGlance());
+    }
+
+    // items[0] is null = plain clock; the rest appear only when they have something to say.
+    _glanceItems() {
+        const items = [null];
+
+        const lim = this._claudeUsage?.limits;
+        if (lim?.session || lim?.week) {
+            const p = l => (l ? `${Math.round(l.pct)}%` : '—');
+            items.push({
+                tab: 'claude', gicon: CLAUDE_GICON,
+                text: `Session ${p(lim.session)} · Week ${p(lim.week)}`,
+                pct: Math.max(lim.session?.pct ?? 0, lim.week?.pct ?? 0),
+            });
+        }
+
+        if (this._prayerTimes || this._config.prayerLat !== undefined) {
+            try {
+                const now = this._ensurePrayerTimes();
+                const next = getNextPrayer(now.get_hour() * 3600 + now.get_minute() * 60 + now.get_second(),
+                    this._prayerTimes);
+                items.push({
+                    tab: 'prayer', gicon: new Gio.ThemedIcon({ name: 'weather-clear-night-symbolic' }),
+                    text: `${next.nameEn} in ${formatSpan(next.remainingSec)}`,
+                });
+            } catch (_e) {}
+        }
+
+        const read = path => {
+            try {
+                const [ok, bytes] = GLib.file_get_contents(path);
+                return ok ? imports.byteArray.toString(bytes) : '';
+            } catch (_e) {
+                return '';
+            }
+        };
+        const cpuSample = parseProcStatLine(read('/proc/stat').split('\n')[0]);
+        const cpu = cpuSample && this._glancePrevCpu ? cpuPercent(this._glancePrevCpu, cpuSample) : null;
+        this._glancePrevCpu = cpuSample;
+        const mem = parseMemInfo(read('/proc/meminfo'));
+        const sys = [cpu !== null ? `CPU ${cpu}%` : '', mem ? `RAM ${mem.usedGb}/${mem.totalGb}G` : '']
+            .filter(Boolean).join(' · ');
+        if (sys) {
+            items.push({
+                tab: 'system', gicon: new Gio.ThemedIcon({ name: 'utilities-system-monitor-symbolic' }),
+                text: sys,
+            });
+        }
+
+        const last = this._notifHistory[0];
+        if (last) {
+            items.push({
+                tab: 'notifs',
+                gicon: last.gicon ?? new Gio.ThemedIcon({ name: 'preferences-system-notifications-symbolic' }),
+                text: last.app && last.app !== last.title ? `${last.app}: ${last.title}` : last.title,
+            });
+        }
+        return items;
+    }
+
+    _applyGlance(item, animate) {
+        this._glance = item;
+        const apply = () => {
+            this._idleTime.visible = !item;
+            this._idleDate.visible = !item;
+            this._glanceBox.visible = !!item;
+            if (item) {
+                this._glanceIcon.gicon = item.gicon;
+                this._glanceText.text = item.text;
+                const c = item.pct >= 90 ? RED : item.pct >= 75 ? AMBER : null;
+                this._glanceText.set_style(c ? `color: ${c};` : null);
+            }
+            if (this._view === 'idle')
+                this._resize();
+        };
+        const main = this._idleMain;
+        main.remove_all_transitions();
+        if (!animate || this._view !== 'idle' || !St.Settings.get().enable_animations) {
+            main.set({ opacity: 255, translation_y: 0 });
+            apply();
+            return;
+        }
+        main.ease({
+            opacity: 0, translation_y: -4, duration: 140, mode: Clutter.AnimationMode.EASE_IN_QUAD,
+            onComplete: () => {
+                apply();
+                main.translation_y = 4;
+                main.ease({
+                    opacity: 255, translation_y: 0, duration: 220, mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                });
+            },
+        });
+    }
+
     // ---- notifications ---------------------------------------------------
 
     _appByName(name) {
@@ -2874,6 +3430,10 @@ class Island extends St.Widget {
         this._notifApp.visible = !!appName && appName !== title;
         this._notifBody.text = lines.join('  ');
         this._notifBody.visible = lines.length > 0;
+        this._recordNotif(notification, {
+            title, app: appName, body: lines.join('  '),
+            gicon: notification.gicon ?? app?.get_icon() ?? null,
+        });
 
         const critical = notification.urgency === MessageTray.Urgency.CRITICAL;
         this._timer('notif', this._pad.hover ? null : critical ? 10000 : NOTIF_MS, () => this._dismiss());
@@ -3214,7 +3774,6 @@ class Island extends St.Widget {
             }
             this._trackKey = track;
         }
-        this._syncStatusPill();
         this._refresh();
         this._syncBars();
     }
@@ -3508,10 +4067,14 @@ class Island extends St.Widget {
     _onDestroy() {
         this._activeBars = null;
         this._morph?.stop();
+        if (this._tabIndLater) {
+            Meta.later_remove(this._tabIndLater);
+            this._tabIndLater = 0;
+        }
         this._cancellable.cancel();
         for (const id of Object.values(this._timers))
             if (id) GLib.source_remove(id);
-        for (const key of ['_progressId', '_focusInterval', '_wellnessInterval', '_eyeInterval', '_blinkTimeout', '_sysInterval', '_prayerAlertInterval', '_prayerTickInterval', '_dhikrInterval']) {
+        for (const key of ['_progressId', '_focusInterval', '_wellnessInterval', '_eyeInterval', '_blinkTimeout', '_sysInterval', '_claudeInterval', '_prayerAlertInterval', '_prayerTickInterval', '_dhikrInterval']) {
             if (this[key]) {
                 GLib.source_remove(this[key]);
                 this[key] = 0;
@@ -3530,6 +4093,8 @@ class Island extends St.Widget {
         Gio.DBus.session.signal_unsubscribe(this._nameSub);
         Gio.DBus.session.signal_unsubscribe(this._seekSub);
         this._notification?.disconnectObject(this);
+        for (const e of this._notifHistory)
+            this._forgetNotif(e, false);
         for (const p of this._players.values()) {
             p.disconnectAll();
             try {

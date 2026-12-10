@@ -1,7 +1,7 @@
 {
   "uuid": "dynamic-island@desktop",
   "name": "Dynamic Island",
-  "description": "Nova-style floating glass capsule for Linux (GNOME Shell): media hub with volume & seek, quick app launcher, smart clipboard & download shelf, focus timer, privacy indicators, live system stats, and GPU themes.",
+  "description": "Floating glass capsule for Linux (GNOME Shell): media hub with volume & seek, quick app launcher, smart clipboard & download shelf, focus timer, privacy indicators, live system stats, and GPU themes.",
   "shell-version": ["42"],
   "version": 2
 }
