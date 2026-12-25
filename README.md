@@ -11,7 +11,7 @@ Music, prayer times, focus, clipboard, alerts and system stats, one hover away.
 
 <img src="screenshots/hero.jpg" alt="The notch open on the Music tab, over a hill landscape that runs from dawn on the left through sunset to a starry night on the right" width="100%">
 
-[In motion](#in-motion) · [The pill](#the-pill) · [Tabs](#eight-tabs) · [Themes](#themes) · [Install](#install) · [Configure](#configuration) · [Privacy](#privacy)
+<a href="#in-motion"><img src="screenshots/nav/motion.svg" alt="In motion" width="14%"></a><a href="#the-pill"><img src="screenshots/nav/pill.svg" alt="The pill" width="14%"></a><a href="#eight-tabs"><img src="screenshots/nav/tabs.svg" alt="Tabs" width="14%"></a><a href="#themes"><img src="screenshots/nav/themes.svg" alt="Themes" width="14%"></a><a href="#install"><img src="screenshots/nav/install.svg" alt="Install" width="14%"></a><a href="#configuration"><img src="screenshots/nav/configure.svg" alt="Configure" width="14%"></a><a href="#privacy"><img src="screenshots/nav/privacy.svg" alt="Privacy" width="14%"></a>
 
 </div>
 
