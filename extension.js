@@ -93,6 +93,10 @@ const PEEK_MS = 3500;
 const WELLNESS_SEC = 20 * 60;
 const GLANCE_MS = 5000;
 const NOTIF_HISTORY_MAX = 30;
+// INHERIT_FDS lets GLib use posix_spawn. Its default, fork, copies the whole shell's page tables and
+// froze every animation for 13-28 ms (GNOME Shell's own descriptors are close-on-exec already).
+const SPAWN_FLAGS = Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE |
+    Gio.SubprocessFlags.INHERIT_FDS;
 const CLAUDE_GICON = Gio.FileIcon.new(Gio.File.new_for_path(
     GLib.build_filenamev([Me.path, 'icons', 'claude-symbolic.svg'])));
 const RED_RGB = [1, 0.27, 0.23];
@@ -106,6 +110,8 @@ const GOLD_RGB = [0.96, 0.77, 0.32];
 // Countdown outline (focus, next prayer, adhan / verse capsule), concentric with the capsule's sides and bottom.
 const EDGE_WIDTH = 5;
 const EDGE_INSET = 7;
+const LAYER_MARGIN = 48; // three blur sigmas: the backdrop edge must not darken the glass
+const LAYER_STEP = 160;
 const LOW_LEVELS = [20, 10, 5];
 const MPRIS_PREFIX = 'org.mpris.MediaPlayer2.';
 const SKIPPED_MIC_APPS = ['org.gnome.VolumeControl', 'org.PulseAudio.pavucontrol'];
@@ -217,6 +223,11 @@ function pressable(props) {
     });
     return btn;
 }
+
+// Holder for views that are shown one at a time. Not an St.Widget: that marks its visible children
+// :first-child / :last-child, so every switch would restyle the whole view (150 widgets, several ms).
+// Expand must be set here: inherited from a child it comes too late, and the holder sits centred, out of sight.
+const plainStack = expand => new Clutter.Actor({ layout_manager: new Clutter.BinLayout(), ...expand });
 
 // Gauges multiply their value by area._sweep, so this draws them on from empty.
 function sweepIn(area, { duration = 800, delay = 0, mode = Clutter.AnimationMode.EASE_OUT_CUBIC, onDone } = {}) {
@@ -654,7 +665,7 @@ class Island extends St.Widget {
         this._bg.add_effect(this._pill);
         // Blurred live copy of the wallpaper and windows, shown only by the glass theme. A plain
         // background blur is always rectangular; inside _bg the notch shader can shape and bend it.
-        this._backdrop = new St.Widget({ width: CANVAS_W, height: CANVAS_H, clip_to_allocation: true, visible: false });
+        this._backdrop = new St.Widget({ clip_to_allocation: true, visible: false });
         // The window group holds the wallpaper too, but has no size (so no picture) while no window is open.
         this._backdropClones = [Main.layoutManager._backgroundGroup, global.window_group]
             .map(source => new Clutter.Clone({ source }));
@@ -665,7 +676,8 @@ class Island extends St.Widget {
         this.add_child(this._bg);
 
         // Lives beside the views, not inside the hub, so it tracks the capsule while it springs.
-        this._edge = new St.DrawingArea({ width: CANVAS_W, height: CANVAS_H, visible: false });
+        this._edge = new St.DrawingArea({ visible: false });
+        this._layerX = 0;
         this._edge.connect('repaint', area => this._drawEdge(area));
         this.add_child(this._edge);
 
@@ -688,6 +700,8 @@ class Island extends St.Widget {
             layout_manager: new Clutter.BinLayout(),
         });
         this.add_child(this._pad);
+        this._stack = plainStack({ x_expand: true, y_expand: true });
+        this._pad.add_child(this._stack);
         for (const v of Object.values(this._views)) {
             v.set({
                 pivot_point: new Graphene.Point({ x: 0.5, y: 0 }),
@@ -699,7 +713,7 @@ class Island extends St.Widget {
             v.add_effect_with_name('blur', new Shell.BlurEffect({
                 mode: Shell.BlurMode.ACTOR, brightness: 1, sigma: 0, enabled: false,
             }));
-            this._pad.add_child(v);
+            this._stack.add_child(v);
         }
 
         // Static hit proxy tracked by LayoutManager for X11 input region.
@@ -1100,11 +1114,13 @@ class Island extends St.Widget {
             x_align: Clutter.ActorAlign.FILL,
             layout_manager: new Clutter.BinLayout(),
         });
+        const pages = plainStack({ x_expand: true });
+        this._tabStack.add_child(pages);
         for (const page of Object.values(this._tabPages)) {
             page.x_expand = true;
             page.x_align = Clutter.ActorAlign.FILL;
             page.hide();
-            this._tabStack.add_child(page);
+            pages.add_child(page);
         }
         v.add_child(this._tabStack);
 
@@ -1814,6 +1830,9 @@ class Island extends St.Widget {
 
         this._notifList = this._box('di-shelf-list', true);
         this._notifList.x_align = Clutter.ActorAlign.FILL;
+        this._notifRows = new Map();
+        this._notifEmpty = label('di-shelf-empty di-dim', 'No notifications');
+        this._notifList.add_child(this._notifEmpty);
         const scroll = new St.ScrollView({
             style_class: 'di-notif-scroll', x_expand: true, overlay_scrollbars: true,
             hscrollbar_policy: St.PolicyType.NEVER, vscrollbar_policy: St.PolicyType.AUTOMATIC,
@@ -2019,6 +2038,8 @@ class Island extends St.Widget {
         const dir = this._tabOrder.indexOf(id) > this._tabOrder.indexOf(prevId) ? 1 : -1;
         for (const [tid, page] of Object.entries(this._tabPages)) {
             const active = tid === id;
+            if (this._shownTab && !active && tid !== this._shownTab)
+                continue; // was hidden and stays hidden
             page.remove_all_transitions();
             page.visible = active;
             page.set({ opacity: 255, translation_x: 0 });
@@ -2030,8 +2051,8 @@ class Island extends St.Widget {
             ic.remove_all_transitions();
             ic.set({ scale_x: 1, scale_y: 1 });
             ic.ease({ opacity: active ? 255 : 165, duration: animate ? 180 : 0, mode: Clutter.AnimationMode.EASE_OUT_QUAD });
-            this._paintTab(tid);
         }
+        this._shownTab = id;
         if (animate) {
             const page = this._tabPages[id];
             page.set({ opacity: 0, translation_x: dir * 12 });
@@ -2060,7 +2081,7 @@ class Island extends St.Widget {
             this._setUnread('shelf', false);
             this._refreshDownloads();
         }
-        if (id === 'prayer')
+        if (id === 'prayer' && this._view !== 'hub') // in the hub _syncPrayerTick has just done it
             this._updatePrayerUi();
         if (id === 'claude') {
             this._renderClaude();
@@ -2132,6 +2153,30 @@ class Island extends St.Widget {
             this._pollClaudeUsage(onTab ? 60 : 300);
             return GLib.SOURCE_CONTINUE;
         });
+        this._warmUp();
+    }
+
+    // The first layout of a view loads its fonts and styles (up to 80 ms), which would freeze the
+    // first opening. Do it ahead of time, one view per tick, while nothing is moving.
+    _warmUp() {
+        const todo = [...Object.values(this._tabPages), ...Object.values(this._views)];
+        const style = actor => {
+            actor.ensure_style?.();
+            actor.get_children().forEach(style);
+        };
+        this._warmId = GLib.timeout_add(GLib.PRIORITY_LOW, 100, () => {
+            if (Main.layoutManager._startingUp || this._morph?.is_playing())
+                return GLib.SOURCE_CONTINUE;
+            const view = todo.shift();
+            if (!view) {
+                this._warmId = 0;
+                return GLib.SOURCE_REMOVE;
+            }
+            style(view);
+            view.get_preferred_width(-1);
+            view.get_preferred_height(-1);
+            return GLib.SOURCE_CONTINUE;
+        });
     }
 
     _refresh(force = false) {
@@ -2187,7 +2232,6 @@ class Island extends St.Widget {
         if (old) {
             old.remove_all_transitions();
             if (animate) {
-                this._blur(old, 0, 10, 110);
                 this._leaving = { view: old, w: this._lastW, h: this._lastH };
                 old.ease({
                     opacity: 0, duration: 130, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
@@ -2200,7 +2244,7 @@ class Island extends St.Widget {
                 old.hide();
             }
         }
-        this._pad.set_child_above_sibling(neu, null);
+        this._stack.set_child_above_sibling(neu, null);
         neu.remove_all_transitions();
         neu.show();
         if (animate && old && this._artPath && this._activeTab === 'music') {
@@ -2253,8 +2297,7 @@ class Island extends St.Widget {
         const ny = mon.y;
         if (this.x !== nx || this.y !== ny)
             this.set_position(nx, ny);
-        for (const clone of this._backdropClones)
-            clone.set_position(-nx, -ny);
+        this._screen = { x: nx, y: ny };
         const px = Math.round((CANVAS_W - w) / 2);
         this._hit.set({ x: nx + px, y: ny, width: w, height: h });
 
@@ -2264,10 +2307,12 @@ class Island extends St.Widget {
             this._morph?.stop();
             this._sw.pos = w; this._sw.vel = 0;
             this._sh.pos = h; this._sh.vel = 0;
+            this._fitLayers(w, h);
             this._applyPill(w, h);
             this._placed = true;
             return;
         }
+        this._fitLayers(Math.max(w, this._sw.pos), Math.max(h, this._sh.pos));
         this._spring.w = w >= this._sw.pos ? SPRING_GROW : SPRING_SHRINK;
         this._spring.h = h >= this._sh.pos ? SPRING_GROW : SPRING_SHRINK;
         if (!this._morph) {
@@ -2275,14 +2320,15 @@ class Island extends St.Widget {
             this._morph.connect('new-frame', () => this._stepMorph());
         }
         if (!this._morph.is_playing()) {
-            this._springTime = GLib.get_monotonic_time();
+            this._springTime = 0;
             this._morph.start();
         }
     }
 
     _stepMorph() {
         const now = GLib.get_monotonic_time();
-        const dt = Math.min((now - this._springTime) / 1e6, 0.05);
+        // Time counts from the first frame, so work done while opening never skips part of the motion.
+        const dt = Math.min((now - (this._springTime || now)) / 1e6, 0.05);
         this._springTime = now;
         if (dt <= 0)
             return;
@@ -2294,10 +2340,31 @@ class Island extends St.Widget {
             this._sw.pos = this._target.w; this._sw.vel = 0;
             this._sh.pos = this._target.h; this._sh.vel = 0;
             this._applyPill(this._target.w, this._target.h);
+            this._fitLayers(this._target.w, this._target.h);
             this._morph.stop();
             return;
         }
         this._applyPill(this._sw.pos, this._sh.pos);
+    }
+
+    // The blurred backdrop and the countdown outline are rebuilt whenever the desktop changes or the
+    // notch moves, so they cover just the notch (plus blur margin) instead of the whole canvas.
+    _fitLayers(w, h) {
+        // Coarse steps: each new size reallocates the blur's buffers, up to 27 ms in one frame.
+        const step = v => Math.ceil(v / LAYER_STEP) * LAYER_STEP;
+        const fw = Math.min(CANVAS_W, step(w + 2 * (SHOULDER_R[1] + LAYER_MARGIN)));
+        const fh = Math.min(CANVAS_H, step(h + LAYER_MARGIN));
+        const fx = Math.round((CANVAS_W - fw) / 2);
+        // The clones show the screen, so they sit at minus the layer's own screen position.
+        for (const clone of this._backdropClones)
+            clone.set_position(-this._screen.x - fx, -this._screen.y);
+        if (fw === this._layerW && fh === this._layerH && fx === this._layerX)
+            return;
+        this._layerW = fw;
+        this._layerH = fh;
+        this._layerX = fx;
+        this._backdrop.set({ x: fx, width: fw, height: fh });
+        this._edge.set({ x: fx, width: fw, height: fh });
     }
 
     _applyPill(w, h) {
@@ -2982,6 +3049,10 @@ class Island extends St.Widget {
     _renderDownloadList() {
         if (!this._dlList)
             return;
+        const key = JSON.stringify(this._downloads);
+        if (key === this._dlKey)
+            return; // this runs on every opening of the tab, in the middle of its animation
+        this._dlKey = key;
         this._dlList.destroy_all_children();
         if (this._downloads.length === 0) {
             this._dlList.add_child(label('di-shelf-empty di-dim', 'No recent downloads'));
@@ -3160,6 +3231,7 @@ class Island extends St.Widget {
     // up the left, draining back towards its start.
     _drawEdge(area) {
         const cr = area.get_context();
+        cr.translate(-this._layerX, 0);
         const state = this._edgeState();
         const x1 = (CANVAS_W - this._lastW) / 2 + EDGE_INSET;
         const x2 = CANVAS_W - x1;
@@ -3498,7 +3570,7 @@ class Island extends St.Widget {
             try {
                 const proc = Gio.Subprocess.new(
                     [gpu.bin, '--query-gpu=utilization.gpu,temperature.gpu', '--format=csv,noheader,nounits'],
-                    Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+                    SPAWN_FLAGS);
                 proc.communicate_utf8_async(null, this._cancellable, (p, res) => {
                     this._gpuBusy = false;
                     try {
@@ -3546,7 +3618,7 @@ class Island extends St.Widget {
         try {
             const proc = Gio.Subprocess.new(
                 ['python3', GLib.build_filenamev([Me.path, 'claude_usage.py'])],
-                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
+                SPAWN_FLAGS);
             proc.communicate_utf8_async(null, this._cancellable, (p, res) => {
                 this._claudeBusy = false;
                 try {
@@ -3648,57 +3720,69 @@ class Island extends St.Widget {
     _renderNotifList() {
         if (!this._notifList)
             return;
-        this._notifList.destroy_all_children();
         const count = this._notifHistory.length;
         this._notifCount.text = count ? `Notifications · ${count}` : 'Notifications';
-        if (!count) {
-            this._notifList.add_child(label('di-shelf-empty di-dim', 'No notifications'));
-            return;
+        this._notifEmpty.visible = !count;
+        // Rows are kept between renders: building them all again stalled the tab's opening animation.
+        for (const [entry, { btn }] of this._notifRows) {
+            if (!this._notifHistory.includes(entry)) {
+                btn.destroy();
+                this._notifRows.delete(entry);
+            }
         }
         const now = GLib.get_real_time();
-        for (const entry of this._notifHistory) {
-            const row = this._box('di-shelf-item-inner');
-            row.x_align = Clutter.ActorAlign.FILL;
-            row.add_child(entry.picture
-                ? new St.Widget({
-                    style_class: 'di-notif-row-picture', style: pictureStyle(entry.picture),
-                    y_align: Clutter.ActorAlign.CENTER,
-                })
-                : new St.Icon({
-                    gicon: entry.gicon, fallback_icon_name: 'preferences-system-notifications-symbolic',
-                    style_class: 'di-notif-row-icon', y_align: Clutter.ActorAlign.CENTER,
-                }));
-            const text = this._box('di-notif-row-text', true);
-            text.x_expand = true;
-            text.x_align = Clutter.ActorAlign.FILL;
-            const title = label('di-shelf-item-text di-notif-row-line', entry.title);
-            const meta = label('di-shelf-item-meta di-notif-row-line di-dim',
-                [entry.app !== entry.title ? entry.app : '', `${formatSpan((now - entry.at) / 1e6)} ago`, entry.body]
-                    .filter(Boolean).join(' · '));
-            for (const l of [title, meta]) {
-                l.x_align = Clutter.ActorAlign.START;
-                l.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-                text.add_child(l);
+        this._notifHistory.forEach((entry, i) => {
+            let row = this._notifRows.get(entry);
+            if (!row) {
+                row = this._buildNotifRow(entry);
+                this._notifRows.set(entry, row);
+                this._notifList.insert_child_at_index(row.btn, i);
             }
-            row.add_child(text);
-            const close = pressable({
-                style_class: 'di-icon-btn', child: icon('window-close-symbolic', 'di-mini-icon'),
-                can_focus: true, y_align: Clutter.ActorAlign.CENTER,
-            });
-            close.connect('clicked', () => this._removeNotifEntry(entry, true));
-            row.add_child(close);
+            row.meta.text = [entry.app !== entry.title ? entry.app : '', `${formatSpan((now - entry.at) / 1e6)} ago`, entry.body]
+                .filter(Boolean).join(' · ');
+        });
+    }
 
-            const btn = pressable({ style_class: 'di-shelf-item', child: row, can_focus: true, x_expand: true });
-            btn.connect('clicked', () => {
-                const n = entry.notification;
-                this._removeNotifEntry(entry, false);
-                if (n) {
-                    n.activate();
-                    this._collapseHub();
-                }
-            });
-            this._notifList.add_child(btn);
+    _buildNotifRow(entry) {
+        const row = this._box('di-shelf-item-inner');
+        row.x_align = Clutter.ActorAlign.FILL;
+        row.add_child(entry.picture
+            ? new St.Widget({
+                style_class: 'di-notif-row-picture', style: pictureStyle(entry.picture),
+                y_align: Clutter.ActorAlign.CENTER,
+            })
+            : new St.Icon({
+                gicon: entry.gicon, fallback_icon_name: 'preferences-system-notifications-symbolic',
+                style_class: 'di-notif-row-icon', y_align: Clutter.ActorAlign.CENTER,
+            }));
+        const text = this._box('di-notif-row-text', true);
+        text.x_expand = true;
+        text.x_align = Clutter.ActorAlign.FILL;
+        const title = label('di-shelf-item-text di-notif-row-line', entry.title);
+        const meta = label('di-shelf-item-meta di-notif-row-line di-dim');
+        for (const l of [title, meta]) {
+            l.x_align = Clutter.ActorAlign.START;
+            l.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            text.add_child(l);
         }
+        row.add_child(text);
+        const close = pressable({
+            style_class: 'di-icon-btn', child: icon('window-close-symbolic', 'di-mini-icon'),
+            can_focus: true, y_align: Clutter.ActorAlign.CENTER,
+        });
+        close.connect('clicked', () => this._removeNotifEntry(entry, true));
+        row.add_child(close);
+
+        const btn = pressable({ style_class: 'di-shelf-item', child: row, can_focus: true, x_expand: true });
+        btn.connect('clicked', () => {
+            const n = entry.notification;
+            this._removeNotifEntry(entry, false);
+            if (n) {
+                n.activate();
+                this._collapseHub();
+            }
+        });
+        return { btn, meta };
     }
 
     // ---- idle glance: pill rotates clock -> one line per tab ----------------
@@ -4848,7 +4932,7 @@ class Island extends St.Widget {
         this._cancellable.cancel();
         for (const id of Object.values(this._timers))
             if (id) GLib.source_remove(id);
-        for (const key of ['_progressId', '_focusInterval', '_wellnessInterval', '_eyeInterval', '_sysInterval', '_claudeInterval', '_prayerAlertInterval', '_prayerTickInterval', '_dhikrInterval']) {
+        for (const key of ['_warmId', '_progressId', '_focusInterval', '_wellnessInterval', '_eyeInterval', '_sysInterval', '_claudeInterval', '_prayerAlertInterval', '_prayerTickInterval', '_dhikrInterval']) {
             if (this[key]) {
                 GLib.source_remove(this[key]);
                 this[key] = 0;
