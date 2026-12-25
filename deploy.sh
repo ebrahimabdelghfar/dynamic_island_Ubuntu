@@ -4,7 +4,8 @@ set -euo pipefail
 UUID="dynamic-island@desktop"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EXT_DIR="${HOME}/.local/share/gnome-shell/extensions/${UUID}"
-FILES=(extension.js helpers.js prayer.js claude_usage.py icons/claude-symbolic.svg stylesheet.css metadata.json)
+FILES=(extension.js eyes.js helpers.js prayer.js claude_usage.py icons/claude-symbolic.svg icons/devices/CREDITS.txt icons/devices/earbuds.svg icons/devices/gamepad.png icons/devices/headphones.png icons/devices/keyboard.png icons/devices/mouse.png icons/devices/phone.png icons/devices/speaker.png icons/devices/watch.png stylesheet.css metadata.json)
+for f in "${SRC_DIR}"/icons/ui/*; do FILES+=("icons/ui/${f##*/}"); done
 FONT_FILE="${SRC_DIR}/fonts/KFGQPC-Hafs-V30.ttf"
 FONT_DIR="${HOME}/.local/share/fonts"
 
@@ -21,6 +22,7 @@ EOF
 validate() {
     if command -v node >/dev/null 2>&1; then
         node --check "${SRC_DIR}/helpers.js"
+        node --check "${SRC_DIR}/eyes.js"
         node --check "${SRC_DIR}/prayer.js"
         node --check "${SRC_DIR}/extension.js"
         node "${SRC_DIR}/test_helpers.js"
@@ -85,7 +87,9 @@ case "${MODE}" in
         if command -v zip >/dev/null 2>&1; then
             (cd "${SRC_DIR}" && zip -q "${OUT}" "${FILES[@]}" fonts/KFGQPC-Hafs-V30.ttf fonts/KFGQPC-LICENSE.txt)
         else
-            python3 -c "import zipfile, os; z=zipfile.ZipFile('${OUT}','w'); [z.write(os.path.join('${SRC_DIR}',f), f) for f in ['extension.js','helpers.js','prayer.js','claude_usage.py','icons/claude-symbolic.svg','stylesheet.css','metadata.json','fonts/KFGQPC-Hafs-V30.ttf','fonts/KFGQPC-LICENSE.txt']]; z.close()"
+            (cd "${SRC_DIR}" && python3 -c 'import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
+    for f in sys.argv[2:]: z.write(f)' "${OUT}" "${FILES[@]}" fonts/KFGQPC-Hafs-V30.ttf fonts/KFGQPC-LICENSE.txt)
         fi
         echo "Built package: ${OUT}"
         exit 0

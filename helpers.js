@@ -2,76 +2,63 @@
 // Pure helpers shared by extension.js (GJS) and test_helpers.js (Node/GJS).
 
 // Themes rendered directly on the GPU by PillEffect (no violet/lavender).
-// fill: [r, g, b, a], rim: [r, g, b, a], glow: [r, g, b, a], rimWidth: px
+// tint: picker preview backdrop, fill / rim: [r, g, b, a], rimWidth: px, glass: blur what is behind
 var THEMES = {
     glass: {
         id: 'glass',
         label: 'Glass',
-        swatch: '#1c2028',
-        accent: '#38bdf8',
-        fill: [0.055, 0.062, 0.082, 0.88],
-        rim: [1.0, 1.0, 1.0, 0.22],
-        glow: [0.85, 0.92, 1.0, 0.11],
+        tint: [0.62, 0.7, 0.78],
+        glass: true,
+        fill: [0.06, 0.065, 0.08, 0.56],
+        rim: [1.0, 1.0, 1.0, 0.6],
         rimWidth: 1.0,
     },
     midnight: {
         id: 'midnight',
         label: 'Midnight',
-        swatch: '#000000',
-        accent: '#ffffff',
-        fill: [0.0, 0.0, 0.0, 0.98],
-        rim: [1.0, 1.0, 1.0, 0.14],
-        glow: [1.0, 1.0, 1.0, 0.03],
+        tint: [0.93, 0.93, 0.95],
+        fill: [0.0, 0.0, 0.0, 1.0],
+        rim: [1.0, 1.0, 1.0, 0.0],
         rimWidth: 1.0,
     },
     outline: {
         id: 'outline',
         label: 'Outline',
-        swatch: '#111318',
-        accent: '#e2e8f0',
-        fill: [0.04, 0.045, 0.06, 0.90],
+        tint: [0.42, 0.42, 0.45],
+        fill: [0.04, 0.045, 0.06, 1.0],
         rim: [1.0, 1.0, 1.0, 0.72],
-        glow: [1.0, 1.0, 1.0, 0.06],
         rimWidth: 1.45,
     },
     forest: {
         id: 'forest',
         label: 'Forest',
-        swatch: '#0b221a',
-        accent: '#34d399',
-        fill: [0.035, 0.105, 0.082, 0.92],
-        rim: [0.25, 0.85, 0.62, 0.42],
-        glow: [0.20, 0.82, 0.58, 0.12],
+        tint: [0.27, 0.6, 0.44],
+        fill: [0.035, 0.105, 0.082, 1.0],
+        rim: [0.25, 0.85, 0.62, 0.24],
         rimWidth: 1.15,
     },
     ocean: {
         id: 'ocean',
         label: 'Ocean',
-        swatch: '#091b2c',
-        accent: '#38bdf8',
-        fill: [0.032, 0.085, 0.145, 0.91],
-        rim: [0.28, 0.76, 0.98, 0.42],
-        glow: [0.22, 0.72, 0.98, 0.14],
+        tint: [0.2, 0.49, 0.76],
+        fill: [0.032, 0.085, 0.145, 1.0],
+        rim: [0.28, 0.76, 0.98, 0.24],
         rimWidth: 1.15,
     },
     ember: {
         id: 'ember',
         label: 'Ember',
-        swatch: '#22100a',
-        accent: '#f59e0b',
-        fill: [0.11, 0.048, 0.032, 0.92],
-        rim: [0.96, 0.62, 0.16, 0.45],
-        glow: [0.98, 0.52, 0.14, 0.13],
+        tint: [0.85, 0.47, 0.2],
+        fill: [0.11, 0.048, 0.032, 1.0],
+        rim: [0.96, 0.62, 0.16, 0.26],
         rimWidth: 1.15,
     },
     retro: {
         id: 'retro',
         label: 'Retro',
-        swatch: '#041208',
-        accent: '#22c55e',
-        fill: [0.015, 0.035, 0.02, 0.96],
+        tint: [0.55, 0.72, 0.3],
+        fill: [0.015, 0.035, 0.02, 1.0],
         rim: [0.18, 0.88, 0.42, 0.75],
-        glow: [0.14, 0.82, 0.36, 0.09],
         rimWidth: 1.5,
     },
 };
@@ -371,85 +358,30 @@ function stepSpring(s, target, omega, zeta, dt) {
     }
 }
 
-// Realistic companion eye moods: lid curves, slant, pupil dilation, iris tint, and blink tempo.
+// Notch corner radii for a height: lerp [compact, open] pairs, never exceeding the height itself.
+function notchRadii(h, compactH, openH, shoulderR, bottomR) {
+    const t = Math.max(0, Math.min(1, (h - compactH) / (openH - compactH)));
+    const mix = ([a, b]) => a + (b - a) * t;
+    const shoulder = mix(shoulderR);
+    return { shoulder, bottom: Math.min(mix(bottomR), h - shoulder) };
+}
+
+// Whole minute under x on a 0..max ruler inset by pad; a session is at least one minute.
+function rulerMinute(x, width, pad, max) {
+    const min = Math.round((x - pad) / Math.max(1, width - 2 * pad) * max);
+    return Math.max(1, Math.min(max, min));
+}
+
+// Companion eye moods, as fractions of the eye's height: how far each lid rests over the eye (a smile
+// raises the lower one); asymmetry makes the two upper lids differ.
 var EYE_MOODS = {
-    calm: {
-        label: 'Calm',
-        upperLid: 0.08,
-        lowerLid: 0.04,
-        slant: 0.0,
-        pupilScale: 1.0,
-        asymmetry: 0.0,
-        winkChance: 0.0,
-        blinkScale: 1.0,
-        iris: [0.22, 0.52, 0.72],
-    },
-    happy: {
-        label: 'Happy',
-        upperLid: 0.04,
-        lowerLid: 0.44,
-        slant: -0.06,
-        pupilScale: 1.15,
-        asymmetry: 0.0,
-        winkChance: 0.15,
-        blinkScale: 0.9,
-        iris: [0.18, 0.72, 0.56],
-    },
-    focused: {
-        label: 'Focus',
-        upperLid: 0.24,
-        lowerLid: 0.14,
-        slant: 0.28,
-        pupilScale: 0.92,
-        asymmetry: 0.0,
-        winkChance: 0.0,
-        blinkScale: 0.85,
-        iris: [0.16, 0.68, 0.84],
-    },
-    curious: {
-        label: 'Curious',
-        upperLid: 0.0,
-        lowerLid: 0.0,
-        slant: -0.10,
-        pupilScale: 1.22,
-        asymmetry: 0.18,
-        winkChance: 0.0,
-        blinkScale: 0.85,
-        iris: [0.24, 0.74, 0.92],
-    },
-    playful: {
-        label: 'Playful',
-        upperLid: 0.10,
-        lowerLid: 0.28,
-        slant: -0.05,
-        pupilScale: 1.12,
-        asymmetry: 0.10,
-        winkChance: 0.45,
-        blinkScale: 0.9,
-        iris: [0.26, 0.76, 0.58],
-    },
-    sleepy: {
-        label: 'Sleepy',
-        upperLid: 0.54,
-        lowerLid: 0.12,
-        slant: -0.22,
-        pupilScale: 0.80,
-        asymmetry: 0.0,
-        winkChance: 0.0,
-        blinkScale: 2.3,
-        iris: [0.34, 0.48, 0.62],
-    },
-    alert: {
-        label: 'Alert',
-        upperLid: 0.0,
-        lowerLid: 0.0,
-        slant: 0.16,
-        pupilScale: 0.84,
-        asymmetry: 0.0,
-        winkChance: 0.0,
-        blinkScale: 0.75,
-        iris: [0.95, 0.60, 0.14],
-    },
+    calm: { label: 'Calm', upperLid: 0.07, lowerLid: 0, size: 1, asymmetry: 0, winkChance: 0, blinkScale: 1 },
+    happy: { label: 'Happy', upperLid: 0.04, lowerLid: 0.2, size: 1.04, asymmetry: 0, winkChance: 0.15, blinkScale: 0.9 },
+    focused: { label: 'Focus', upperLid: 0.16, lowerLid: 0.05, size: 1, asymmetry: 0, winkChance: 0, blinkScale: 0.85 },
+    curious: { label: 'Curious', upperLid: 0.1, lowerLid: 0, size: 1.05, asymmetry: 0.2, winkChance: 0, blinkScale: 0.85 },
+    playful: { label: 'Playful', upperLid: 0.1, lowerLid: 0.14, size: 1.03, asymmetry: 0.12, winkChance: 0.45, blinkScale: 0.9 },
+    sleepy: { label: 'Sleepy', upperLid: 0.38, lowerLid: 0.06, size: 1, asymmetry: 0, winkChance: 0, blinkScale: 2.3 },
+    alert: { label: 'Alert', upperLid: 0, lowerLid: 0, size: 1.1, asymmetry: 0, winkChance: 0, blinkScale: 0.75 },
 };
 
 var EYE_MOOD_ORDER = ['auto', 'calm', 'happy', 'focused', 'curious', 'playful', 'sleepy', 'alert', 'off'];
@@ -476,16 +408,38 @@ function resolveEyeMood(mode, ctx) {
     return 'calm';
 }
 
-// Compute final sliding-pill indicator geometry after every other tab label collapses to 0.
-function tabIndicatorTarget(tabs, targetIdx, targetLabelW) {
-    let shift = 0;
-    for (let i = 0; i < targetIdx; i++)
-        shift += tabs[i].labelW;
-    const t = tabs[targetIdx];
-    return {
-        x: t.x - shift,
-        width: t.width + (targetLabelW - t.labelW),
-    };
+// Pick bundled device artwork (icons/devices/<file>) for a Bluetooth device from its name,
+// falling back to BlueZ's icon class. Order matters: "AirPods Max" (over-ear) before
+// "AirPods", "Redmi Buds" before "Redmi" phones. Returns null when nothing fits.
+const DEVICE_ART_RULES = [
+    [/airpods\s*max|\bwh-|headphone|\bqc\s?\d|quietcomfort|studio|\bmax\b/i, 'headphones.png'],
+    [/airpods|buds|earbuds|\bwf-|pods|airdots|freelace|\bjabra\b|\btws\b|in-ear/i, 'earbuds.svg'],
+    [/watch|\bband\b|\bgt\s?\d|gear\s*s|\bfit\b|amazfit/i, 'watch.png'],
+    [/iphone|galaxy\s*([saz]\d|note|fold|flip|m\d)|pixel\s*\d|redmi|xiaomi|poco|huawei|honor|oneplus|oppo|vivo|realme|nokia|motorola|\bphone\b/i, 'phone.png'],
+    [/mouse|\bmx\s*(master|anywhere)|trackpad/i, 'mouse.png'],
+    [/keyboard|\bmx\s*keys|\bkeys\b/i, 'keyboard.png'],
+    [/controller|gamepad|dualsense|dualshock|xbox|joy-?con/i, 'gamepad.png'],
+    [/speaker|soundlink|flip\s*\d|charge\s*\d|boom|homepod|echo|soundcore|\bjbl\b/i, 'speaker.png'],
+];
+const DEVICE_ART_BY_ICON = {
+    'audio-headphones': 'headphones.png',
+    'audio-headset': 'headphones.png',
+    'audio-speakers': 'speaker.png',
+    'audio-card': 'speaker.png',
+    phone: 'phone.png',
+    'input-mouse': 'mouse.png',
+    'input-tablet': 'mouse.png',
+    'input-keyboard': 'keyboard.png',
+    'input-gaming': 'gamepad.png',
+};
+
+function deviceArt(name, iconName) {
+    const n = name ?? '';
+    for (const [re, file] of DEVICE_ART_RULES) {
+        if (re.test(n))
+            return file;
+    }
+    return DEVICE_ART_BY_ICON[iconName] ?? null;
 }
 
 if (typeof module !== 'undefined' && module.exports) {
@@ -495,7 +449,6 @@ if (typeof module !== 'undefined' && module.exports) {
         EYE_MOODS,
         EYE_MOOD_ORDER,
         resolveEyeMood,
-        tabIndicatorTarget,
         evalMathExpr,
         classifyClipboard,
         formatDuration,
@@ -508,5 +461,8 @@ if (typeof module !== 'undefined' && module.exports) {
         parseMilliTemp,
         parseNvidiaSmi,
         stepSpring,
+        notchRadii,
+        rulerMinute,
+        deviceArt,
     };
 }

@@ -251,6 +251,8 @@ function toArabicDigits(str) {
 // Returns next obligatory prayer (skips Sunrise for Adhan/next-prayer highlight) given local seconds since midnight.
 function getNextPrayer(nowSec, times) {
     const obligatory = PRAYER_LIST.filter(p => p.isPrayer);
+    // Yesterday's Isha is approximated by today's; it only sizes the countdown's total.
+    let prevSec = times.isha * 60 - 24 * 3600;
     for (const p of obligatory) {
         const targetSec = times[p.key] * 60;
         if (targetSec > nowSec) {
@@ -260,9 +262,11 @@ function getNextPrayer(nowSec, times) {
                 nameEn: p.nameEn,
                 timeMin: times[p.key],
                 remainingSec: targetSec - nowSec,
+                totalSec: targetSec - prevSec,
                 tomorrow: false,
             };
         }
+        prevSec = targetSec;
     }
     const fajr = obligatory[0];
     return {
@@ -271,6 +275,7 @@ function getNextPrayer(nowSec, times) {
         nameEn: fajr.nameEn,
         timeMin: times.fajr,
         remainingSec: (24 * 3600 - nowSec) + times.fajr * 60,
+        totalSec: 24 * 3600 + times.fajr * 60 - prevSec,
         tomorrow: true,
     };
 }

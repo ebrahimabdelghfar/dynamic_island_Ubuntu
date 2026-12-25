@@ -1,0 +1,10 @@
+Bluetooth device artwork
+
+headphones.png, watch.png, phone.png, mouse.png, keyboard.png, gamepad.png, speaker.png
+  From Microsoft Fluent Emoji (3D style), https://github.com/microsoft/fluentui-emoji
+  Copyright (c) Microsoft Corporation. MIT License.
+
+earbuds.svg
+  "Earpods" from Streamline Plump Color icons, https://github.com/webalys-hq/streamline-vectors
+  by Streamline, licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  Changed: recoloured to white/silver with a gradient and thinner outline.

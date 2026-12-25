@@ -23,6 +23,14 @@ assert.deepStrictEqual(h.classifyClipboard('(1500 - 200) * 15%'), {
 });
 assert.strictEqual(h.classifyClipboard('hello world').kind, 'text');
 
+// Notch geometry and focus ruler
+assert.deepStrictEqual(h.notchRadii(36, 36, 110, [6, 18], [14, 30]), { shoulder: 6, bottom: 14 });
+assert.deepStrictEqual(h.notchRadii(300, 36, 110, [6, 18], [14, 30]), { shoulder: 18, bottom: 30 });
+assert.ok(h.notchRadii(10, 36, 110, [6, 18], [14, 30]).bottom <= 4);
+assert.strictEqual(h.rulerMinute(12, 512, 12, 60), 1);
+assert.strictEqual(h.rulerMinute(256, 512, 12, 60), 30);
+assert.strictEqual(h.rulerMinute(9999, 512, 12, 60), 60);
+
 // Duration & bytes formatting
 assert.strictEqual(h.formatDuration(0), '00:00');
 assert.strictEqual(h.formatDuration(1500), '25:00');
@@ -59,13 +67,14 @@ assert.ok(Math.abs(sp.pos - 548) < 0.5, `spring did not converge: ${sp.pos}`);
 assert.ok(h.THEME_ORDER.length >= 6);
 for (const id of h.THEME_ORDER) {
     const t = h.THEMES[id];
-    assert.ok(t && t.fill.length === 4 && t.rim.length === 4 && t.glow.length === 4, `bad theme ${id}`);
+    assert.ok(t && t.fill.length === 4 && t.rim.length === 4 && t.tint.length === 3, `bad theme ${id}`);
+    assert.strictEqual(t.fill[3] < 1, !!t.glass, `${id}: only glass, which blurs its backdrop, may be translucent`);
 }
 
-// Realistic eye moods & auto-resolver
+// Eye moods & auto-resolver
 for (const id of h.EYE_MOOD_ORDER) {
     if (id !== 'auto' && id !== 'off')
-        assert.ok(h.EYE_MOODS[id] && h.EYE_MOODS[id].iris.length === 3, `bad mood ${id}`);
+        assert.ok(h.EYE_MOODS[id] && h.EYE_MOODS[id].size > 0, `bad mood ${id}`);
 }
 assert.strictEqual(h.resolveEyeMood('off', { micActive: true }), 'off');
 assert.strictEqual(h.resolveEyeMood('happy', { micActive: true }), 'happy');
@@ -75,21 +84,6 @@ assert.strictEqual(h.resolveEyeMood('auto', { cursorClose: true }), 'curious');
 assert.strictEqual(h.resolveEyeMood('auto', { hour: 1 }), 'sleepy');
 assert.strictEqual(h.resolveEyeMood('auto', { happyBoost: true }), 'happy');
 assert.strictEqual(h.resolveEyeMood('auto', { hour: 14, ambientMood: 'playful' }), 'playful');
-
-// Sliding tab indicator target geometry (left->right, right->left, mid-flight rapid switch)
-const tabsLR = [
-    { x: 0, width: 76, labelW: 42 },
-    { x: 78, width: 34, labelW: 0 },
-    { x: 114, width: 34, labelW: 0 },
-];
-assert.deepStrictEqual(h.tabIndicatorTarget(tabsLR, 2, 38), { x: 72, width: 72 });
-assert.deepStrictEqual(h.tabIndicatorTarget(tabsLR, 0, 42), { x: 0, width: 76 });
-const tabsMidFlight = [
-    { x: 0, width: 54, labelW: 20 },
-    { x: 56, width: 34, labelW: 0 },
-    { x: 92, width: 58, labelW: 24 },
-];
-assert.deepStrictEqual(h.tabIndicatorTarget(tabsMidFlight, 1, 36), { x: 36, width: 70 });
 
 assert.strictEqual(h.formatTokens(950), '950');
 assert.strictEqual(h.formatTokens(12345), '12.3k');
@@ -101,6 +95,57 @@ assert.strictEqual(h.formatSpan(720), '12m');
 assert.strictEqual(h.formatSpan(4320), '1h 12m');
 assert.strictEqual(h.formatSpan(7200), '2h');
 assert.strictEqual(h.formatSpan(200000), '2d');
+
+
+// Companion eyes: measured motion, not drift
+const e = require('./eyes.js');
+assert.ok(e.saccadeSec(1) > e.saccadeSec(0.2) && e.saccadeSec(1) < 0.1);
+assert.strictEqual(e.lidClosure(0, 1), 0);
+assert.strictEqual(e.lidClosure(0.1, 1), 1);
+assert.ok(e.lidClosure(1, 1) < 1e-9);
+{
+    const spec = h.EYE_MOODS.calm;
+    const run = (look, sec) => {
+        const s = e.newEyes(0);
+        Object.assign(s, { nextBlinkAt: 99, lidL: spec.upperLid, lidR: spec.upperLid });
+        s.landedAt = -1;
+        let still = 0, frames = 0;
+        for (let t = 0; t < sec; t += 1 / 60, frames++)
+            still += !e.stepEyes(s, t, 1 / 60, spec, look);
+        return { s, still, frames };
+    };
+    const jump = run({ x: 1, y: 0, verge: 0 }, 0.4).s;
+    assert.ok(Math.abs(jump.x - 1) < 1e-6, 'eyes land on what they look at');
+    const rest = run({ x: 0, y: 0, verge: 0 }, 1);
+    assert.strictEqual(rest.still, rest.frames, 'resting eyes ask for no frames');
+    const s = e.newEyes(0);
+    e.startBlink(s, 0, 1, -1);
+    assert.ok(e.closureOf(s, 0.1, -1) > 0 && e.closureOf(s, 0.1, 1) === 0, 'a wink shuts one eye');
+}
+
+// Bluetooth device art
+for (const [name, icon, want] of [
+    ['AirPods Pro', 'audio-headphones', 'earbuds.svg'],
+    ['Ebrahim\u2019s AirPods Max', 'audio-headphones', 'headphones.png'],
+    ['Galaxy Buds2 Pro (A1B2)', 'audio-headset', 'earbuds.svg'],
+    ['HUAWEI FreeBuds Pro 2', 'audio-headphones', 'earbuds.svg'],
+    ['Redmi Buds 4 Pro', 'audio-headphones', 'earbuds.svg'],
+    ['WH-1000XM5', 'audio-headphones', 'headphones.png'],
+    ['WF-1000XM5', 'audio-headphones', 'earbuds.svg'],
+    ['Galaxy Watch6 (4F2C)', null, 'watch.png'],
+    ['HUAWEI WATCH GT 4', null, 'watch.png'],
+    ['Xiaomi Smart Band 8', null, 'watch.png'],
+    ['Galaxy S24 Ultra', 'phone', 'phone.png'],
+    ['Redmi Note 13', 'phone', 'phone.png'],
+    ['iPhone', 'phone', 'phone.png'],
+    ['MX Master 3S', 'input-mouse', 'mouse.png'],
+    ['MX Keys', 'input-keyboard', 'keyboard.png'],
+    ['DualSense Wireless Controller', 'input-gaming', 'gamepad.png'],
+    ['JBL Flip 6', 'audio-speakers', 'speaker.png'],
+    ['Unknown thing', 'audio-headset', 'headphones.png'],
+    ['Unknown thing', 'computer', null],
+])
+    assert.strictEqual(h.deviceArt(name, icon), want, name);
 
 console.log('All helper self-checks passed.');
 
@@ -121,6 +166,11 @@ assert.strictEqual(p.toArabicDigits('186'), '١٨٦');
 const nxt = p.getNextPrayer(10 * 3600, times);
 assert.strictEqual(nxt.key, 'dhuhr');
 const afterIsha = p.getNextPrayer(23 * 3600, times);
+assert.strictEqual(nxt.totalSec, (times.dhuhr - times.fajr) * 60);
+for (let sec = 0; sec < 86400; sec += 60) {
+    const n = p.getNextPrayer(sec, times);
+    assert.ok(n.remainingSec > 0 && n.remainingSec <= n.totalSec, `countdown fraction out of range at ${sec}s`);
+}
 assert.strictEqual(afterIsha.key, 'fajr');
 assert.strictEqual(afterIsha.tomorrow, true);
 assert.ok(p.REMEMBRANCES.some(r => r.kind === 'ayah'));

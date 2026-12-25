@@ -1,6 +1,25 @@
+# AI assistant files (local only)
 .cursor/
 .claude/
 .wolf/
 AGENTS.md
 CLAUDE.md
 GEMINI.md
+graphify-out/
+
+# Caches and dependencies
+__pycache__/
+*.pyc
+node_modules/
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+
+# Logs and secrets
+*.log
+.env
+.env.*

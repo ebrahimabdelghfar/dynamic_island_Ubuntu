@@ -27,44 +27,49 @@
 
 /* ---- compact views ---- */
 .di-idle {
-  height: 30px;
+  height: 36px;
   padding: 0 16px;
   spacing: 10px;
 }
 
+/* Label boxes reserve descender room below the baseline, so centred text inks ~1px high
+   in the 36px compact pill; nudge every compact label down to optical centre. */
+.di-idle StLabel,
+.di-media StLabel,
+.di-event StLabel,
+.di-osd StLabel { padding-top: 1px; }
+
 .di-eyes-canvas {
   width: 38px;
-  height: 22px;
+  height: 24px;
   margin: 0 2px;
 }
 
 .di-pill-timer {
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: bold;
   font-feature-settings: "tnum";
-  color: #34c759;
-  background-color: rgba(52, 199, 89, 0.16);
-  border: 1px solid rgba(52, 199, 89, 0.32);
-  border-radius: 99px;
-  padding: 1px 7px;
+  color: #ff9f0a;
 }
+
+.di-timer-ring { width: 20px; height: 20px; }
 
 .di-privacy-dot {
   width: 7px;
   height: 7px;
   border-radius: 4px;
-  background-color: #f59e0b;
+  background-color: #ff9f0a;
 }
 
 .di-dot {
   width: 6px;
   height: 6px;
   border-radius: 3px;
-  background-color: #38bdf8;
+  background-color: #0a84ff;
 }
 
 .di-media {
-  height: 30px;
+  height: 36px;
   padding: 0 14px 0 6px;
   spacing: 10px;
 }
@@ -87,13 +92,13 @@
   width: 3px;
   height: 15px;
   border-radius: 2px;
-  background-color: #f472b6;
+  background-color: #ffffff;
 }
 
 /* ---- expanded Hub ---- */
 .di-hub {
   width: 548px;
-  padding: 14px 18px 16px;
+  padding: 15px 18px;
   spacing: 14px;
 }
 
@@ -101,53 +106,21 @@
   spacing: 10px;
 }
 
-/* Segmented tab capsule */
-.di-tabs {
-  padding: 3px;
-  border-radius: 99px;
-  background-color: rgba(0, 0, 0, 0.34);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-}
-.di-tabs-row {
-  spacing: 2px;
-}
-.di-tab-indicator {
-  border-radius: 99px;
-  background-color: rgba(255, 255, 255, 0.15);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-}
+/* Tabs: a live icon over its name, with a short line (TAB_LINE_W) under the current one. */
+.di-tabs-row { spacing: 4px; }
+.di-tab-indicator { width: 16px; height: 2px; border-radius: 1px; background-color: #ffffff; }
 .di-tab {
-  padding: 5px 10px;
-  border-radius: 99px;
-  border: 1px solid transparent;
-  color: rgba(235, 240, 248, 0.68);
+  width: 44px;
+  padding: 0 0 6px;
+  color: rgba(235, 240, 248, 0.6);
   transition-duration: 150ms;
 }
-.di-tab:hover {
-  background-color: rgba(255, 255, 255, 0.08);
-  color: #ffffff;
-}
-.di-tab.di-tab-active {
-  color: #ffffff;
-}
-.di-tab.di-tab-active:hover {
-  background-color: transparent;
-}
-.di-tab-inner { spacing: 0px; }
-.di-tab-icon { icon-size: 14px; }
-.di-tab-label {
-  padding-left: 5px;
-  padding-right: 2px;
-  font-size: 11.5px;
-  font-weight: bold;
-}
-.di-tab-badge {
-  width: 5px;
-  height: 5px;
-  margin-left: 4px;
-  border-radius: 3px;
-  background-color: #f472b6;
-}
+.di-tab:hover, .di-tab:focus, .di-tab.di-tab-active { color: #ffffff; }
+.di-tab-inner { spacing: 3px; }
+.di-tab-icon { width: 22px; height: 22px; icon-size: 20px; }
+.di-tab-logo { color: #d97757; }
+.di-tab-app { icon-size: 10px; }
+.di-tab-label { font-size: 10.5px; font-weight: 500; }
 
 /* Header right: clock stack + pin + close */
 .di-hub-right { spacing: 6px; }
@@ -179,10 +152,10 @@
   color: #ffffff;
 }
 .di-icon-btn.di-icon-btn-active {
-  background-color: rgba(56, 189, 248, 0.22);
-  color: #38bdf8;
+  background-color: rgba(10, 132, 255, 0.22);
+  color: #0a84ff;
 }
-.di-mini-icon { icon-size: 13px; }
+.di-mini-icon { icon-size: 14px; }
 
 .di-hub-body {
   min-height: 112px;
@@ -194,9 +167,8 @@
 .di-art-big {
   width: 92px;
   height: 92px;
-  border-radius: 18px;
+  border-radius: 14px;
   background-color: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
   background-size: cover;
 }
 .di-music-col { spacing: 8px; }
@@ -213,7 +185,7 @@
 .di-progress { spacing: 10px; }
 .di-time {
   font-size: 11px;
-  font-weight: bold;
+  font-weight: 500;
   font-feature-settings: "tnum";
   min-width: 34px;
 }
@@ -240,14 +212,9 @@
 .di-ctl:hover { background-color: rgba(255, 255, 255, 0.12); }
 .di-ctl:active { background-color: rgba(255, 255, 255, 0.22); }
 .di-ctl:insensitive { color: rgba(235, 240, 248, 0.28); }
-.di-ctl StIcon { icon-size: 18px; }
-.di-ctl.di-play {
-  padding: 10px;
-  background-color: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-}
-.di-ctl.di-play:hover { background-color: rgba(255, 255, 255, 0.24); }
-.di-ctl.di-play StIcon { icon-size: 20px; }
+.di-ctl StIcon { icon-size: 20px; }
+.di-ctl.di-play { padding: 6px; }
+.di-ctl.di-play StIcon { icon-size: 30px; }
 
 /* Inline volume slider in Music tab */
 .di-vol-box { spacing: 7px; }
@@ -273,7 +240,7 @@
 }
 .di-vol-pct {
   font-size: 11px;
-  font-weight: bold;
+  font-weight: 500;
   font-feature-settings: "tnum";
   min-width: 32px;
 }
@@ -281,42 +248,27 @@
 /* ---- Tab 2: Apps Launcher ---- */
 .di-tab-apps { padding: 6px 2px; }
 .di-apps-row { spacing: 8px; }
-.di-app-tile {
-  padding: 10px 6px 8px;
-  border-radius: 14px;
-  background-color: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  transition-duration: 120ms;
-}
-.di-app-tile:hover {
-  background-color: rgba(255, 255, 255, 0.14);
-  border-color: rgba(255, 255, 255, 0.18);
-}
-.di-app-tile:active { background-color: rgba(255, 255, 255, 0.22); }
+.di-app-tile { padding: 8px 4px; border-radius: 16px; }
+.di-app-tile:focus { background-color: rgba(255, 255, 255, 0.12); }
 .di-app-tile-inner { spacing: 6px; }
-.di-app-icon { icon-size: 36px; }
+.di-app-icon { icon-size: 44px; }
 .di-app-name {
   font-size: 11px;
-  font-weight: bold;
+  font-weight: 500;
   color: rgba(248, 250, 252, 0.9);
   max-width: 62px;
 }
 .di-empty { font-size: 12.5px; padding: 24px 0; }
 
 /* ---- Tab 3: Shelf (Clipboard + Downloads) ---- */
-.di-tab-shelf { spacing: 12px; }
+.di-tab-shelf { spacing: 28px; }
 .di-shelf-col {
-  padding: 8px 10px;
   spacing: 6px;
-  border-radius: 14px;
-  background-color: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 .di-shelf-hdr { spacing: 6px; }
-.di-shelf-hdr-icon { icon-size: 13px; color: #38bdf8; }
 .di-shelf-title {
   font-size: 11.5px;
-  font-weight: bold;
+  font-weight: 500;
   color: rgba(248, 250, 252, 0.9);
 }
 .di-link-btn {
@@ -326,7 +278,7 @@
   transition-duration: 120ms;
 }
 .di-link-btn:hover { background-color: rgba(255, 255, 255, 0.16); }
-.di-link-text { font-size: 10.5px; font-weight: bold; color: #38bdf8; }
+.di-link-text { font-size: 10.5px; font-weight: 500; color: rgba(255, 255, 255, 0.85); }
 
 .di-shelf-list { spacing: 3px; }
 .di-shelf-empty { font-size: 11.5px; padding: 14px 4px; }
@@ -337,12 +289,11 @@
 }
 .di-shelf-item:hover { background-color: rgba(255, 255, 255, 0.11); }
 .di-shelf-item-inner { spacing: 7px; }
-.di-shelf-item-icon { icon-size: 13px; color: rgba(235, 240, 248, 0.72); }
+.di-shelf-item-icon { icon-size: 18px; }
 .di-mini-swatch {
   width: 12px;
   height: 12px;
   border-radius: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
 }
 .di-shelf-item-text {
   font-size: 11.5px;
@@ -361,8 +312,7 @@
   border-radius: 8px;
 }
 .di-prayer-row-next {
-  background-color: rgba(52, 199, 89, 0.22);
-  border: 1px solid rgba(52, 199, 89, 0.34);
+  background-color: rgba(48, 209, 88, 0.18);
 }
 .di-prayer-time {
   font-size: 11.5px;
@@ -375,7 +325,7 @@
 }
 .di-prayer-name {
   font-size: 12.5px;
-  font-weight: bold;
+  font-weight: 500;
   color: rgba(235, 240, 248, 0.85);
 }
 .di-prayer-row-next .di-prayer-name {
@@ -386,28 +336,19 @@
   padding: 4px 6px 0;
 }
 
-.di-prayer-card {
-  width: 214px;
-  padding: 12px 14px;
-  spacing: 4px;
-  border-radius: 16px;
-  background-gradient-direction: vertical;
-  background-gradient-start: rgba(16, 68, 48, 0.72);
-  background-gradient-end: rgba(10, 32, 26, 0.78);
-  border: 1px solid rgba(52, 211, 153, 0.24);
-}
+.di-prayer-card { width: 214px; padding: 4px 6px 4px 0; spacing: 4px; }
 .di-prayer-next-tag {
   font-size: 10.5px;
   font-weight: bold;
-  color: #6ee7b7;
+  color: #30d158;
 }
 .di-prayer-next-name {
-  font-size: 20px;
+  font-size: 24px;
   font-weight: bold;
   color: #ffffff;
 }
 .di-prayer-countdown {
-  font-size: 21px;
+  font-size: 26px;
   font-weight: bold;
   font-feature-settings: "tnum";
   color: #ffffff;
@@ -422,24 +363,19 @@
   padding: 4px 7px;
   border-radius: 99px;
   background-color: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.12);
   transition-duration: 120ms;
 }
 .di-prayer-pill-btn:hover { background-color: rgba(255, 255, 255, 0.16); }
-.di-prayer-pill-btn.di-prayer-pill-on {
-  background-color: rgba(52, 211, 153, 0.18);
-  border-color: rgba(52, 211, 153, 0.38);
-}
-.di-prayer-pill-text { font-size: 10px; font-weight: bold; color: #f8fafc; }
+.di-prayer-pill-btn.di-prayer-pill-on { background-color: rgba(48, 209, 88, 0.20); }
+.di-prayer-pill-text { font-size: 10px; font-weight: 500; color: #f8fafc; }
 .di-prayer-gold-btn {
   padding: 4px 9px;
   border-radius: 99px;
   background-color: rgba(245, 196, 81, 0.20);
-  border: 1px solid rgba(245, 196, 81, 0.42);
   transition-duration: 120ms;
 }
 .di-prayer-gold-btn:hover { background-color: rgba(245, 196, 81, 0.34); }
-.di-prayer-gold-text { font-size: 10.5px; font-weight: bold; color: #fde68a; }
+.di-prayer-gold-text { font-size: 10.5px; font-weight: 500; color: #fde68a; }
 
 /* ---- Floating KFGQPC Hafs Remembrance & Adhan Capsule ---- */
 .di-faith {
@@ -456,16 +392,13 @@
 }
 .di-faith-badge-gold {
   background-color: rgba(245, 196, 81, 0.16);
-  border: 1px solid rgba(245, 196, 81, 0.32);
   color: #f5c451;
 }
 .di-faith-badge-emerald {
-  background-color: rgba(52, 211, 153, 0.16);
-  border: 1px solid rgba(52, 211, 153, 0.34);
-  color: #34d399;
+  background-color: rgba(48, 209, 88, 0.16);
+  color: #30d158;
 }
 .di-faith-badge-text { font-size: 12px; font-weight: bold; }
-.di-faith-badge-icon { icon-size: 13px; }
 .di-faith-text {
   font-family: "KFGQPC Hafs V3", "KacstQurn", serif;
   font-size: 20px;
@@ -480,104 +413,64 @@
   font-size: 12px;
   padding-bottom: 4px;
 }
-.di-faith-track {
-  height: 3px;
-  border-radius: 2px;
-  background-color: rgba(255, 255, 255, 0.14);
-}
-.di-faith-fill {
-  height: 3px;
-  border-radius: 2px;
-  background-color: #f5c451;
-}
-
 /* ---- Tab 5: Focus Timer & Wellness ---- */
-.di-tab-focus { spacing: 14px; padding: 6px 4px 2px; }
-.di-focus-row { spacing: 16px; }
-.di-focus-left { spacing: 2px; }
+.di-tab-focus { spacing: 10px; padding: 2px 4px 0; }
+.di-focus-row { spacing: 8px; }
 .di-focus-time {
-  font-size: 36px;
+  font-size: 28px;
   font-weight: bold;
   font-feature-settings: "tnum";
+  color: #ff9f0a;
 }
-.di-focus-sub { font-size: 12px; }
-.di-focus-right { spacing: 8px; }
-.di-chip-row { spacing: 6px; }
+.di-focus-sub { font-size: 13px; font-weight: 500; color: #ff9f0a; }
+.di-focus-ruler { height: 52px; font-size: 11px; font-weight: bold; border-radius: 8px; }
+.di-focus-ruler:focus { background-color: rgba(255, 159, 10, 0.10); }
 
 .di-chip {
   padding: 5px 11px;
   border-radius: 99px;
   background-color: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.10);
   transition-duration: 120ms;
 }
 .di-chip:hover { background-color: rgba(255, 255, 255, 0.16); }
-.di-chip.di-chip-active {
-  background-color: rgba(56, 189, 248, 0.22);
-  border-color: rgba(56, 189, 248, 0.48);
-  color: #38bdf8;
-}
-.di-chip-text { font-size: 11.5px; font-weight: bold; }
+.di-chip.di-chip-active { background-color: rgba(255, 159, 10, 0.18); color: #ff9f0a; }
+.di-chip-text { font-size: 11.5px; font-weight: 500; }
 
-.di-primary-btn {
-  padding: 6px 15px;
+.di-focus-start {
+  padding: 8px 18px;
   border-radius: 99px;
-  background-color: #ffffff;
-  color: #090b10;
+  background-color: rgba(255, 159, 10, 0.18);
   transition-duration: 120ms;
 }
-.di-primary-btn:hover { background-color: #e2e8f0; }
-.di-primary-btn-text { font-size: 12px; font-weight: bold; color: #090b10; }
-
-.di-focus-track {
-  height: 4px;
-  border-radius: 2px;
-  background-color: rgba(255, 255, 255, 0.14);
+.di-focus-start-text { font-size: 13px; font-weight: 500; color: #ff9f0a; }
+.di-focus-round {
+  width: 34px;
+  height: 34px;
+  border-radius: 17px;
+  background-color: rgba(255, 159, 10, 0.18);
+  transition-duration: 120ms;
 }
-.di-focus-fill {
-  height: 4px;
-  border-radius: 2px;
-  background-color: #34c759;
-}
+.di-focus-round-icon { icon-size: 15px; color: #ff9f0a; }
+.di-focus-start:hover, .di-focus-round:hover,
+.di-focus-start:focus, .di-focus-round:focus { background-color: rgba(255, 159, 10, 0.34); }
 
 /* ---- Tab 5: System & Themes ---- */
-.di-tab-system { spacing: 12px; padding: 4px 2px; }
-.di-stats-row { spacing: 6px; }
-.di-stat-card {
-  padding: 8px 10px;
-  spacing: 2px;
-  border-radius: 12px;
-  background-color: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-}
-.di-stat-key { font-size: 10.5px; font-weight: bold; }
+.di-tab-system { spacing: 20px; padding: 4px 2px; }
+.di-stats-row { spacing: 18px; }
+.di-stat-card { spacing: 2px; }
+.di-stat-key { font-size: 10.5px; font-weight: 500; }
 .di-stat-val {
-  font-size: 13.5px;
+  font-size: 17px;
   font-weight: bold;
   font-feature-settings: "tnum";
 }
 
 .di-theme-row { spacing: 4px; }
-.di-theme-btn {
-  padding: 4px 6px;
-  border-radius: 99px;
-  background-color: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  transition-duration: 120ms;
-}
-.di-theme-btn:hover { background-color: rgba(255, 255, 255, 0.15); }
-.di-theme-btn.di-theme-active {
-  background-color: rgba(255, 255, 255, 0.18);
-  border-color: rgba(255, 255, 255, 0.55);
-}
-.di-theme-inner { spacing: 4px; }
-.di-theme-swatch {
-  width: 8px;
-  height: 8px;
-  border-radius: 4px;
-  border: 1px solid #ffffff;
-}
-.di-theme-lbl { font-size: 10.5px; font-weight: bold; }
+.di-theme-name { min-width: 84px; }
+.di-theme-preview { width: 44px; height: 32px; }
+.di-theme-btn, .di-eyes-btn { border-radius: 9px; }
+.di-theme-btn:focus, .di-eyes-btn:focus { background-color: rgba(255, 255, 255, 0.22); }
+.di-eyes-btn:hover .di-stat-key { color: #ffffff; }
 
 /* ---- Smart Context Pill (clipboard math/color/URL, downloads, privacy, focus done) ---- */
 .di-smart {
@@ -592,31 +485,25 @@
   width: 18px;
   height: 18px;
   border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.4);
 }
 .di-smart-title { font-weight: bold; font-size: 13px; }
 .di-smart-sub { font-size: 12px; }
 .di-smart-action {
   padding: 3px 12px;
   border-radius: 99px;
-  background-color: #f59e0b;
+  background-color: #ff9f0a;
   transition-duration: 120ms;
 }
-.di-smart-action:hover { background-color: #fbbf24; }
+.di-smart-action:hover { background-color: #ffb340; }
 .di-smart-action-text {
   font-size: 12px;
   font-weight: bold;
   font-feature-settings: "tnum";
   color: #090b10;
 }
-.di-smart-bar {
-  height: 3px;
-  border-radius: 2px;
-  background-color: #38bdf8;
-}
 
 /* ---- OSD ---- */
-.di-osd { height: 30px; padding: 0 16px; spacing: 10px; }
+.di-osd { height: 36px; padding: 0 16px; spacing: 10px; }
 .di-osd-icon { icon-size: 16px; }
 .di-track {
   width: 140px;
@@ -637,33 +524,79 @@
 }
 
 /* ---- System Events ---- */
-.di-event { height: 30px; min-width: 260px; padding: 0 16px 0 12px; spacing: 10px; }
+.di-event { height: 36px; min-width: 260px; padding: 0 16px 0 12px; spacing: 10px; }
 .di-event-icon { icon-size: 16px; }
 .di-event-title { font-weight: bold; font-size: 13px; }
 .di-event-detail { font-size: 13px; font-weight: bold; font-feature-settings: "tnum"; }
 
-/* ---- Notification Banner ---- */
-.di-notif { width: 400px; padding: 12px 18px 12px 12px; spacing: 12px; }
-.di-notif-iconwrap { width: 42px; height: 42px; }
-.di-notif-badge { icon-size: 17px; }
+/* ---- Notification Banner (iOS-style: big round avatar, squircle app tiles) ---- */
+.di-notif { width: 440px; padding: 14px 22px 14px 14px; spacing: 14px; }
+.di-notif-iconwrap { width: 50px; height: 50px; }
+/* Dark ring separates the app badge from the avatar beneath it. */
+.di-notif-badge {
+  padding: 2px;
+  border-radius: 99px;
+  background-color: #000000;
+}
+.di-notif-badge-icon { icon-size: 17px; }
 .di-notif-head { spacing: 8px; }
-.di-notif-app { font-size: 12px; }
+.di-notif-app { font-size: 11.5px; font-weight: 500; }
 .di-notif-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 19px;
+  width: 46px;
+  height: 46px;
+  border-radius: 23px;
   background-size: cover;
 }
-.di-notif-icon.di-glyph { background-color: rgba(255, 255, 255, 0.14); }
+/* Symbolic glyphs sit on a soft glass squircle, like a modern app tile. */
+.di-notif-icon.di-glyph { border-radius: 14px; background-color: rgba(255, 255, 255, 0.14); }
 .di-notif-icon.di-glyph StIcon { color: #ffffff; }
-.di-notif-text { spacing: 2px; }
-.di-notif-title { font-weight: bold; font-size: 14px; }
+.di-notif-text { spacing: 3px; }
+.di-notif-title { font-weight: bold; font-size: 14.5px; }
 .di-notif-body { font-size: 13px; }
+
+/* ---- Bluetooth device pill ---- */
+.di-device { width: 340px; padding: 12px 18px 12px 12px; spacing: 14px; }
+/* 3D device art floats on the capsule (no tile), like a phone's pairing card. */
+.di-device-tile { width: 52px; height: 52px; }
+.di-device-icon { icon-size: 48px; }
+.di-device-text { spacing: 2px; }
+.di-device-name { font-weight: bold; font-size: 14.5px; max-width: 200px; }
+.di-device-status { font-size: 12px; font-weight: 500; }
+.di-device-ring { width: 38px; height: 38px; }
+.di-device-ring-area { width: 38px; height: 38px; }
+.di-device-ring-pct {
+  font-size: 10.5px;
+  font-weight: bold;
+  font-feature-settings: "tnum";
+}
+
+/* System tab: connected Bluetooth devices */
+.di-bt-row { spacing: 6px; }
+.di-bt-chip {
+  padding: 5px 12px 5px 7px;
+  spacing: 7px;
+  border-radius: 99px;
+  background-color: rgba(255, 255, 255, 0.10);
+}
+.di-bt-chip-icon { icon-size: 22px; }
+.di-bt-chip-name { font-size: 11.5px; font-weight: 500; max-width: 130px; }
+.di-bt-chip-pct {
+  font-size: 11px;
+  font-weight: bold;
+  font-feature-settings: "tnum";
+  color: #30d158;
+}
 
 /* Idle glance (pill rotates clock -> one line per tab) */
 .di-idle-main { spacing: 10px; }
 .di-glance { spacing: 7px; }
-.di-glance-icon { icon-size: 14px; color: #38bdf8; }
+.di-glance-icon { icon-size: 16px; color: #ffffff; }
+.di-glance-avatar {
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background-size: cover;
+}
 .di-glance-text {
   font-size: 12px;
   font-weight: bold;
@@ -687,7 +620,7 @@
 .di-claude-fill {
   height: 6px;
   border-radius: 3px;
-  background-color: #38bdf8;
+  background-color: #d97757;
 }
 .di-claude-reset { font-size: 10.5px; }
 .di-claude-tokens { font-size: 11px; padding: 0 2px; }
@@ -696,5 +629,5 @@
 .di-tab-notifs { spacing: 8px; padding: 4px 2px; min-width: 460px; }
 .di-notif-scroll { max-height: 196px; }
 .di-notif-row-text { spacing: 1px; }
-.di-notif-row-icon { icon-size: 20px; }
+.di-notif-row-icon { icon-size: 26px; }
 .di-notif-row-line { max-width: 380px; }
