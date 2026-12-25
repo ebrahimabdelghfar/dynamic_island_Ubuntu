@@ -39,6 +39,7 @@ const {
     parseNvidiaSmi,
     stepSpring,
     deviceArt,
+    mediaSite,
 } = Me.imports.helpers;
 const Eyes = Me.imports.eyes;
 
@@ -60,7 +61,7 @@ const PowerProxy = Gio.DBusProxy.makeProxyWrapper(loadInterfaceXML('org.freedesk
 const COMPACT_H = 36;
 // [compact, open] corner radii: concave shoulders where it meets the edge, convex bottom.
 const SHOULDER_R = [6, 18];
-const BOTTOM_R = [14, 30];
+const BOTTOM_R = [16, 30];
 const OPEN_H = 110; // height at which the radii reach their open values
 const HOVER_GROW = { w: 14, h: 4 };
 // Fixed GPU drawing canvas; exceeds largest expanded hub + spring overshoot.
@@ -592,6 +593,7 @@ class Island extends St.Widget {
         this._hubOpen = false;
         this._pinned = false;
         this._peek = false;
+        this._closed = false;
         this._placed = false;
 
         this._players = new Map();
@@ -945,6 +947,9 @@ class Island extends St.Widget {
     _buildMedia() {
         const v = this._box('di-media');
         this._artSmall = this._art('di-art-small');
+        this._playerBadgeSmall = new St.Icon({
+            style_class: 'di-player-badge', visible: false, y_align: Clutter.ActorAlign.CENTER,
+        });
         this._mediaTitleSmall = label('di-media-compact-title');
         this._mediaTitleSmall.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         this._mediaTimerChip = label('di-pill-timer', '');
@@ -955,6 +960,7 @@ class Island extends St.Widget {
         });
         this._barsSmall = this._bars(5);
         v.add_child(this._artSmall);
+        v.add_child(this._playerBadgeSmall);
         v.add_child(this._mediaTitleSmall);
         v.add_child(this._mediaTimerRing);
         v.add_child(this._mediaTimerChip);
@@ -2117,6 +2123,7 @@ class Island extends St.Widget {
     }
 
     _collapseHub() {
+        this._closed = true; // the pointer is still on the island; hover may not reopen it until it leaves
         this._hubOpen = false;
         this._pinned = false;
         this._peek = false;
@@ -2153,7 +2160,7 @@ class Island extends St.Widget {
             next = 'event';
         else if (this._osd)
             next = 'osd';
-        else if (this._hubOpen || this._pinned || this._peek || (this._player && this._pad.hover))
+        else if (this._hubOpen || this._pinned || this._peek || (this._player && this._pad.hover && !this._closed))
             next = 'hub';
         else if (this._player)
             next = 'media';
@@ -2185,15 +2192,17 @@ class Island extends St.Widget {
             return;
         }
         this._view = name;
+        if (name === 'media' || name === 'hub')
+            this._syncPlayerBadge();
 
         // Views scale out of the top edge like the notch itself, coming into focus from a blur.
         if (old) {
             old.remove_all_transitions();
             if (animate) {
                 this._blur(old, 0, 10, 110);
+                this._leaving = { view: old, w: this._lastW, h: this._lastH };
                 old.ease({
-                    opacity: 0, scale_x: 0.94, scale_y: 0.9,
-                    duration: 110, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+                    opacity: 0, duration: 130, mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                     onComplete: () => {
                         if (this._views[this._view] !== old)
                             old.hide();
@@ -2214,7 +2223,8 @@ class Island extends St.Widget {
         }
         if (animate) {
             neu.set({ opacity: 0, scale_x: 0.92, scale_y: 0.86 });
-            this._blur(neu, 12, 0, 280);
+            if (!(name === 'media' && this._flyLater)) // blur crops to the small view; the cover arrives from outside it
+                this._blur(neu, 12, 0, 280);
             neu.ease({
                 opacity: 255, scale_x: 1, scale_y: 1,
                 delay: 50,
@@ -2312,6 +2322,16 @@ class Island extends St.Widget {
         const { shoulder, bottom } = notchRadii(rh, COMPACT_H, OPEN_H, SHOULDER_R, BOTTOM_R);
         this._bottomR = bottom;
         this._pill.setPill(CANVAS_W / 2, rw, rh, shoulder, bottom);
+        if (this._flight)
+            this._stepArt();
+        // The view on its way out shrinks with the notch, so it never runs into the curved corners.
+        if (this._leaving) {
+            const { view, w: w0, h: h0 } = this._leaving;
+            if (view === this._views[this._view] || !view.visible)
+                this._leaving = null;
+            else
+                view.set({ scale_x: Math.min(1, rw / w0), scale_y: Math.min(1, rh / h0) });
+        }
         if (this._edge.visible)
             this._edge.queue_repaint();
         this.set_clip(CANVAS_W / 2 - rw / 2 - shoulder - 1, 0, rw + 2 * shoulder + 2, rh + 1);
@@ -2331,6 +2351,7 @@ class Island extends St.Widget {
     // ---- pointer interaction ---------------------------------------------
 
     _onHover() {
+        this._closed = false;
         if (this._view === 'idle')
             this._resize();
         if (this._notification)
@@ -4339,7 +4360,8 @@ class Island extends St.Widget {
             this._title.text = 'Nothing playing';
             this._artist.text = 'Play audio in Spotify, browser or VLC';
             this._mediaTitleSmall.text = '';
-            this._playerBadge.visible = false;
+            this._playerSite = null;
+            this._setPlayerBadge(null);
             setGlyph(this._playBtn.child, 'media-playback-start-symbolic');
             this._prevBtn.reactive = false;
             this._nextBtn.reactive = false;
@@ -4358,19 +4380,16 @@ class Island extends St.Widget {
             if (this._mediaTitleSmall.text !== title)
                 this._mediaTitleSmall.text = title || 'Playing';
             if (this._artist.text !== artist)
-                this._artist.text = artist || p._mprisProxy?.Identity || '';
+                this._artist.text = artist || this._playerSite?.name || p._mprisProxy?.Identity || '';
             setGlyph(this._playBtn.child, playIcon);
             this._prevBtn.reactive = !!p.canGoPrevious;
             this._nextBtn.reactive = !!p.canGoNext;
             this._setArt(p.trackCoverUrl);
 
-            if (switched) {
-                const entry = p._mprisProxy?.DesktopEntry;
-                const app = (entry && Shell.AppSystem.get_default().lookup_app(`${entry}.desktop`)) ||
-                    this._appByName(p._mprisProxy?.Identity);
-                this._playerBadge.gicon = app?.get_icon() ?? null;
-                this._playerBadge.visible = !!this._playerBadge.gicon;
-            }
+            if (switched)
+                this._playerSite = null;
+            this._syncPlayerBadge();
+            this._timer('player-site', 1500, () => this._syncPlayerBadge()); // the page title trails the track
             const track = `${title}\n${artist}`;
             if (track !== this._trackKey && p.status === 'Playing' && this._trackKey !== undefined) {
                 this._selectTab('music', false);
@@ -4666,25 +4685,74 @@ class Island extends St.Widget {
     }
 
     // One cover, not two: opening or closing the player carries it between its small and large places.
+    // It rides the notch's own spring (_applyPill), so it keeps its distance from the moving edge.
     _flyArt(from, to) {
         const [x0, y0] = from.get_transformed_position();
         if (!Number.isFinite(x0)) // never laid out, so there is no place to come from
             return;
-        const scale = from.width / to.width;
+        const scale = from.width / to.width, w0 = this._lastW;
+        this._landArt();
         to.opacity = 0;
         if (this._flyLater)
             Meta.later_remove(this._flyLater);
         this._flyLater = Meta.later_add(Meta.LaterType.BEFORE_REDRAW, () => {
             this._flyLater = 0;
-            to.set({ translation_x: 0, translation_y: 0, scale_x: 1, scale_y: 1, opacity: to === this._artSmall && this._artResting ? 150 : 255 });
             const [x1, y1] = to.get_transformed_position();
-            to.set({ translation_x: x0 - x1, translation_y: y0 - y1, scale_x: scale, scale_y: scale });
-            to.ease({
-                translation_x: 0, translation_y: 0, scale_x: 1, scale_y: 1,
-                duration: 460, mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
-            });
+            this._flight = { actor: to, dx: x0 - x1, dy: y0 - y1, scale, w0 };
+            to.opacity = to === this._artSmall && this._artResting ? 150 : 255;
+            this._stepArt();
             return false;
         });
+    }
+
+    _stepArt() {
+        const { actor, dx, dy, scale, w0 } = this._flight;
+        const left = (this._lastW - this._target.w) / ((w0 - this._target.w) || 1); // 1 at the start, 0 on arrival
+        if (Math.abs(left) < 0.002) {
+            this._landArt();
+            return;
+        }
+        const size = 1 + (scale - 1) * left;
+        actor.set({ translation_x: dx * left, translation_y: dy * left, scale_x: size, scale_y: size });
+    }
+
+    _landArt() {
+        this._flight?.actor.set({ translation_x: 0, translation_y: 0, scale_x: 1, scale_y: 1 });
+        this._flight = null;
+    }
+
+    _setPlayerBadge(gicon) {
+        for (const badge of [this._playerBadge, this._playerBadgeSmall]) {
+            badge.gicon = gicon;
+            badge.visible = !!gicon;
+        }
+    }
+
+    // Where the sound comes from: the site when it plays in a browser, otherwise the app.
+    // ponytail: Chrome only shows the open tab's title, so a tab started in the background keeps the last site.
+    _syncPlayerBadge() {
+        const p = this._player;
+        if (!p)
+            return;
+        const { DesktopEntry: entry, Identity: identity } = p._mprisProxy ?? {};
+        if (BROWSER_RE.test(entry || identity || '')) {
+            const artist = p.trackArtists.join(', ');
+            this._playerSite = mediaSite({
+                title: p.trackTitle ?? '', artist,
+                url: p._playerProxy?.Metadata?.['xesam:url']?.deep_unpack() ?? '',
+                windowTitles: global.get_window_actors().map(a => a.meta_window)
+                    .filter(w => BROWSER_RE.test(w.get_wm_class() ?? '')).map(w => w.get_title() ?? ''),
+            }) ?? this._playerSite;
+            if (this._playerSite) {
+                this._setPlayerBadge(Gio.FileIcon.new(Gio.File.new_for_path(
+                    GLib.build_filenamev([Me.path, 'icons', 'sites', `${this._playerSite.id}.svg`]))));
+                if (!artist)
+                    this._artist.text = this._playerSite.name;
+                return;
+            }
+        }
+        const app = (entry && Shell.AppSystem.get_default().lookup_app(`${entry}.desktop`)) || this._appByName(identity);
+        this._setPlayerBadge(app?.get_icon() ?? null);
     }
 
     _accentFromAsync(path, cb) {

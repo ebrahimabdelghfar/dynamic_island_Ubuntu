@@ -54,7 +54,7 @@ The tab icons are live. The sun on Prayer sits where the sun is now, Focus shows
     <td width="50%" valign="top">
       <img src="screenshots/music.jpg" alt="Music tab with cover, seek bar, transport controls and volume" width="100%">
       <h3>Music</h3>
-      Controls any MPRIS player: Spotify, browsers, VLC and others. Click the bar to seek, swipe with two fingers to skip, scroll to change the volume.
+      Controls any MPRIS player: Spotify, browsers, VLC and others. In a browser it shows the site's logo, such as Spotify, YouTube or Instagram. Click the bar to seek, swipe with two fingers to skip, scroll to change the volume.
     </td>
     <td width="50%" valign="top">
       <img src="screenshots/apps.jpg" alt="Apps tab with seven pinned favourites" width="100%">
@@ -178,6 +178,6 @@ node test_helpers.js # unit tests for the pure helpers
 - Qur'an text is set in KFGQPC Hafs, under its own license: [`fonts/KFGQPC-LICENSE.txt`](fonts/KFGQPC-LICENSE.txt).
 - Bluetooth device art: [Microsoft Fluent Emoji](https://github.com/microsoft/fluentui-emoji) (MIT), and earbuds from [Streamline](https://github.com/webalys-hq/streamline-vectors) Plump Color (CC BY 4.0, recoloured). See [`icons/devices/CREDITS.txt`](icons/devices/CREDITS.txt).
 - Interface icons: [Phosphor](https://github.com/phosphor-icons/core) (MIT, see [`icons/ui/LICENSE.txt`](icons/ui/LICENSE.txt)).
-- The Claude mark is from [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0) and is a trademark of Anthropic.
+- Site logos and the Claude mark: [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0). They are trademarks of their owners.
 
 <sub>Screenshots are captured from the extension itself. The tracks, files, notifications and usage figures in them are demo content.</sub>

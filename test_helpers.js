@@ -97,6 +97,19 @@ assert.strictEqual(h.formatSpan(7200), '2h');
 assert.strictEqual(h.formatSpan(200000), '2d');
 
 
+// Which site is playing inside a browser
+const site = o => h.mediaSite(o)?.id ?? null;
+assert.strictEqual(site({ title: 'CIGARA', artist: 'Dr Alfons', windowTitles: ['Inbox', 'CIGARA • Dr Alfons - Google Chrome'] }), 'spotify');
+assert.strictEqual(site({ title: 'Lo-fi', artist: 'Ann', windowTitles: ['(3) Lo-fi - YouTube - Google Chrome'] }), 'youtube');
+assert.strictEqual(site({ title: 'Lo-fi', artist: 'Ann', windowTitles: ['Lo-fi | YouTube Music — Mozilla Firefox'] }), 'youtubemusic');
+assert.strictEqual(site({ title: 'Instagram tips', artist: 'Ann', windowTitles: ['Instagram tips - YouTube'] }), 'youtube');
+assert.strictEqual(site({ title: '(2) Instagram' }), 'instagram');
+assert.strictEqual(site({ title: 'Ann on Instagram: "hi"' }), 'instagram');
+assert.strictEqual(site({ title: 'A', artist: 'B', url: 'https://music.youtube.com/watch' }), 'youtubemusic');
+assert.strictEqual(site({ title: 'Lo-fi', artist: 'Ann', windowTitles: ['Spotify - Google Chrome'] }), null);
+for (const id of ['spotify', 'instagram', 'youtube', 'youtubemusic', 'soundcloud', 'applemusic', 'netflix', 'twitch', 'facebook', 'tiktok', 'deezer', 'tidal', 'vimeo', 'x'])
+    assert.ok(require('fs').existsSync(`${__dirname}/icons/sites/${id}.svg`), `no logo for ${id}`);
+
 // Companion eyes: measured motion, not drift
 const e = require('./eyes.js');
 assert.ok(e.saccadeSec(1) > e.saccadeSec(0.2) && e.saccadeSec(1) < 0.1);

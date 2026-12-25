@@ -5,7 +5,7 @@ UUID="dynamic-island@desktop"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EXT_DIR="${HOME}/.local/share/gnome-shell/extensions/${UUID}"
 FILES=(extension.js eyes.js helpers.js prayer.js claude_usage.py icons/claude-symbolic.svg icons/devices/CREDITS.txt icons/devices/earbuds.svg icons/devices/gamepad.png icons/devices/headphones.png icons/devices/keyboard.png icons/devices/mouse.png icons/devices/phone.png icons/devices/speaker.png icons/devices/watch.png stylesheet.css metadata.json)
-for f in "${SRC_DIR}"/icons/ui/*; do FILES+=("icons/ui/${f##*/}"); done
+for d in ui sites; do for f in "${SRC_DIR}/icons/$d"/*; do FILES+=("icons/$d/${f##*/}"); done; done
 FONT_FILE="${SRC_DIR}/fonts/KFGQPC-Hafs-V30.ttf"
 FONT_DIR="${HOME}/.local/share/fonts"
 

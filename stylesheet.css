@@ -70,13 +70,13 @@
 
 .di-media {
   height: 36px;
-  padding: 0 14px 0 6px;
-  spacing: 10px;
+  padding: 0 16px 0 12px;
+  spacing: 9px;
 }
 .di-art-small {
   width: 20px;
   height: 20px;
-  border-radius: 6px;
+  border-radius: 8px; /* concentric with the notch corner: its 16px less the 8px gap */
   background-color: rgba(255, 255, 255, 0.1);
   background-size: cover;
 }
@@ -524,7 +524,7 @@
 }
 
 /* ---- System Events ---- */
-.di-event { height: 36px; min-width: 260px; padding: 0 16px 0 12px; spacing: 10px; }
+.di-event { height: 36px; min-width: 260px; padding: 0 18px 0 16px; spacing: 10px; }
 .di-event-icon { icon-size: 16px; }
 .di-event-title { font-weight: bold; font-size: 13px; }
 .di-event-detail { font-size: 13px; font-weight: bold; font-feature-settings: "tnum"; }

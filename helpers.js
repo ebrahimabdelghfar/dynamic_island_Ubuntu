@@ -372,6 +372,67 @@ function rulerMinute(x, width, pad, max) {
     return Math.max(1, Math.min(max, min));
 }
 
+// Sites that play media inside a browser tab: logo file in icons/sites, name, how titles and URLs spell it.
+// Order matters where one name contains another.
+const MEDIA_SITES = [
+    ['youtubemusic', 'YouTube Music', /youtube music|music\.youtube\./i],
+    ['youtube', 'YouTube', /youtube|youtu\.be/i],
+    ['spotify', 'Spotify', /spotify/i],
+    ['instagram', 'Instagram', /instagram/i],
+    ['soundcloud', 'SoundCloud', /soundcloud/i],
+    ['applemusic', 'Apple Music', /apple music|music\.apple\./i],
+    ['netflix', 'Netflix', /netflix/i],
+    ['twitch', 'Twitch', /\btwitch\b/i],
+    ['facebook', 'Facebook', /facebook/i],
+    ['tiktok', 'TikTok', /tiktok/i],
+    ['deezer', 'Deezer', /\bdeezer\b/i],
+    ['tidal', 'TIDAL', /\btidal\b/i],
+    ['vimeo', 'Vimeo', /\bvimeo\b/i],
+    ['x', 'X', /\/ X\b|\/\/(www\.)?(x|twitter)\.com/],
+];
+
+// Browsers report themselves as the player, so work out the site from the page address when there is
+// one (Firefox) or from the title of the browser window showing the track (Chrome). null = cannot tell.
+function mediaSite({ title = '', artist = '', url = '', windowTitles = [] }) {
+    const named = ([id, name]) => ({ id, name });
+    const byUrl = url && MEDIA_SITES.find(([, , re]) => re.test(url));
+    if (byUrl)
+        return named(byUrl);
+    // The site signs the end of a page title; anything earlier may just be the video's subject.
+    const signed = text => {
+        let best = null, at = -1;
+        for (const site of MEDIA_SITES) {
+            const i = text.search(site[2]);
+            if (i > at)
+                [best, at] = [site, i];
+        }
+        return best && named(best);
+    };
+    if (!title)
+        return null;
+    if (!artist) {
+        // No track details: the title is the whole page title, e.g. "(2) Instagram".
+        const page = title.replace(/^\(\d+\)\s*/, '');
+        const site = MEDIA_SITES.find(([, name]) => {
+            const [p, n] = [page.toLowerCase(), name.toLowerCase()];
+            return n.length > 1 && (p.startsWith(n) || p.endsWith(n) || p.includes(` on ${n}`));
+        });
+        return site ? named(site) : null;
+    }
+    for (const win of windowTitles) {
+        const i = win.indexOf(title);
+        if (i === -1)
+            continue;
+        const rest = win.slice(i + title.length);
+        if (rest.startsWith(` • ${artist.split(', ')[0]}`)) // Spotify signs with nothing but this layout
+            return { id: 'spotify', name: 'Spotify' };
+        const site = signed(rest);
+        if (site)
+            return site;
+    }
+    return null;
+}
+
 // Companion eye moods, as fractions of the eye's height: how far each lid rests over the eye (a smile
 // raises the lower one); asymmetry makes the two upper lids differ.
 var EYE_MOODS = {
@@ -446,6 +507,7 @@ if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         THEMES,
         THEME_ORDER,
+        mediaSite,
         EYE_MOODS,
         EYE_MOOD_ORDER,
         resolveEyeMood,
