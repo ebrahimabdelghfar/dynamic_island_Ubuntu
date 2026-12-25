@@ -40,6 +40,8 @@ const {
     stepSpring,
     deviceArt,
     mediaSite,
+    plainText,
+    siteName,
 } = Me.imports.helpers;
 const Eyes = Me.imports.eyes;
 
@@ -116,27 +118,13 @@ const CONFIG_FILE = GLib.build_filenamev([CONFIG_DIR, 'config.json']);
 
 const BROWSER_RE = /chrom|firefox|edge|brave|opera|vivaldi/i;
 const HOST_RE = /^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?(\/\S*)?$/i;
-const SITES = [
-    [/mail\.google\./, 'Gmail'],
-    [/calendar\.google\./, 'Google Calendar'],
-    [/chat\.google\./, 'Google Chat'],
-    [/meet\.google\./, 'Google Meet'],
-    [/whatsapp\./, 'WhatsApp'],
-    [/telegram\.|t\.me$/, 'Telegram'],
-    [/teams\.(microsoft|live|cloud\.microsoft)/, 'Teams'],
-    [/outlook\.(office|live|cloud)|office\.com/, 'Outlook'],
-    [/slack\.com/, 'Slack'],
-    [/discord\.com/, 'Discord'],
-    [/messenger\.com|facebook\.com/, 'Messenger'],
-    [/linkedin\.com/, 'LinkedIn'],
-    [/github\.com/, 'GitHub'],
-    [/notion\.so/, 'Notion'],
-];
-
-const siteName = line => {
-    const host = line.replace(/^https?:\/\//, '').replace(/^www\./, '').split(/[/:]/)[0];
-    return SITES.find(([re]) => re.test(host))?.[1] ?? host;
+// Bundled logo for a site named by siteName, or null when there is none.
+const siteLogo = name => {
+    const path = GLib.build_filenamev([Me.path, 'icons', 'sites', `${name.toLowerCase().replace(/\W/g, '')}.svg`]);
+    return GLib.file_test(path, GLib.FileTest.EXISTS) ? Gio.icon_new_for_string(path) : null;
 };
+
+const pictureStyle = path => `background-image: url("${path.replace(/"/g, '\\"')}");`;
 
 const appByName = name => {
     if (!name)
@@ -3671,10 +3659,15 @@ class Island extends St.Widget {
         for (const entry of this._notifHistory) {
             const row = this._box('di-shelf-item-inner');
             row.x_align = Clutter.ActorAlign.FILL;
-            row.add_child(new St.Icon({
-                gicon: entry.gicon, fallback_icon_name: 'preferences-system-notifications-symbolic',
-                style_class: 'di-notif-row-icon', y_align: Clutter.ActorAlign.CENTER,
-            }));
+            row.add_child(entry.picture
+                ? new St.Widget({
+                    style_class: 'di-notif-row-picture', style: pictureStyle(entry.picture),
+                    y_align: Clutter.ActorAlign.CENTER,
+                })
+                : new St.Icon({
+                    gicon: entry.gicon, fallback_icon_name: 'preferences-system-notifications-symbolic',
+                    style_class: 'di-notif-row-icon', y_align: Clutter.ActorAlign.CENTER,
+                }));
             const text = this._box('di-notif-row-text', true);
             text.x_expand = true;
             text.x_align = Clutter.ActorAlign.FILL;
@@ -3803,7 +3796,7 @@ class Island extends St.Widget {
                     sweepIn(this._glanceRing);
                 this._glanceIcon.visible = !pic && !!item.gicon;
                 if (pic)
-                    this._glanceAvatar.set_style(`background-image: url("${pic.replace(/"/g, '\\"')}");`);
+                    this._glanceAvatar.set_style(pictureStyle(pic));
                 else if (item.gicon)
                     this._glanceIcon.gicon = item.gicon;
                 this._glanceText.text = item.text;
@@ -3860,7 +3853,7 @@ class Island extends St.Widget {
             this._appByName(notification.source.title);
 
         const unmark = s => (s ?? '').replace(/<[^>]*>/g, '');
-        let lines = unmark(notification.bannerBodyText).split('\n').map(l => l.trim()).filter(Boolean);
+        let lines = plainText(notification.bannerBodyText).split('\n').map(l => l.trim()).filter(Boolean);
         let appName = app?.get_name() ?? notification.source.title;
         // Web notifications (WhatsApp Web, Gmail...) arrive from the browser: brand them by
         // site, using an installed web app's icon when there is one, never the browser's.
@@ -3868,13 +3861,16 @@ class Island extends St.Widget {
         // so also recognise the browser by the source title. The browser is only the carrier:
         // never badge or label a web notification with the browser itself.
         const viaBrowser = BROWSER_RE.test(app?.get_id() ?? '') || BROWSER_RE.test(notification.source.title ?? '');
-        let iconApp = app, site = false;
+        let logo = app?.get_icon() ?? null, site = false;
+        // Without a picture from the site, Chrome sends its own logo as the picture.
+        const picture = viaBrowser && notification.gicon instanceof Gio.FileIcon &&
+            notification.gicon.get_file().get_basename() === 'logo.png' ? null : notification.gicon;
         if (viaBrowser) {
-            iconApp = null;
+            logo = null;
             const i = lines.findIndex(l => HOST_RE.test(l));
             if (i !== -1) {
                 appName = siteName(lines.splice(i, 1)[0]);
-                iconApp = this._appByName(appName);
+                logo = this._appByName(appName)?.get_icon() ?? siteLogo(appName);
                 site = true;
             }
         }
@@ -3886,9 +3882,9 @@ class Island extends St.Widget {
         this._notifBody.visible = lines.length > 0;
         this._recordNotif(notification, {
             title, app: viaBrowser && !site ? null : appName, body: lines.join('  '),
-            gicon: notification.gicon ?? iconApp?.get_icon() ?? null,
+            gicon: picture ?? logo,
         });
-        this._setNotifIcon(notification, iconApp, viaBrowser);
+        this._setNotifIcon(notification, picture, logo, viaBrowser);
 
         const critical = notification.urgency === MessageTray.Urgency.CRITICAL;
         this._timer('notif', this._pad.hover ? null : critical ? 10000 : NOTIF_MS, () => this._dismiss());
@@ -3900,7 +3896,7 @@ class Island extends St.Widget {
         if (critical)
             this._sweepLight(RED_RGB);
         else
-            this._sweepFrom(this._iconPath(iconApp?.get_icon() ?? notification.gicon));
+            this._sweepFrom(this._iconPath(logo ?? picture));
     }
 
     // Sends the light round in the main colour of an image; plain white when there is no image.
@@ -3944,38 +3940,39 @@ class Island extends St.Widget {
     }
 
     // Picture (avatar / cover) fills the round icon; the app icon rides as a small ringed badge.
-    _applyNotifPicture(path, app) {
-        const bin = this._notifIcon, glyph = bin.child;
-        // Remembered for the idle glance's round avatar (items are rebuilt each rotation).
-        const entry = this._notifHistory.find(e => e.notification === this._notification);
-        if (entry)
+    _applyNotifPicture(notification, path, logo) {
+        // Remembered for the Alerts list and the idle glance's round avatar.
+        const entry = this._notifHistory.find(e => e.notification === notification);
+        if (entry) {
             entry.picture = path;
-        bin.set_style(`background-image: url("${path.replace(/"/g, '\\"')}");`);
+            this._renderNotifList();
+        }
+        if (this._notification !== notification)
+            return;
+        const bin = this._notifIcon, glyph = bin.child;
+        bin.set_style(pictureStyle(path));
         bin.remove_style_class_name('di-glyph');
         glyph.visible = false;
-        this._notifBadgeIcon.gicon = app?.get_icon() ?? null;
-        this._notifBadge.visible = !!this._notifBadgeIcon.gicon;
+        this._notifBadgeIcon.gicon = logo;
+        this._notifBadge.visible = !!logo;
     }
 
-    _setNotifIcon(notification, app, viaBrowser) {
+    _setNotifIcon(notification, picture, logo, viaBrowser) {
         const bin = this._notifIcon, image = bin.child;
-        const cached = this._resolveImagePath(notification.gicon, path => {
-            if (this._notification === notification)
-                this._applyNotifPicture(path, app);
-        });
+        const cached = this._resolveImagePath(picture, path => this._applyNotifPicture(notification, path, logo));
         if (cached) {
-            this._applyNotifPicture(cached, app);
+            this._applyNotifPicture(notification, cached, logo);
             return;
         }
         bin.set_style(null);
         bin.remove_style_class_name('di-glyph');
         image.visible = true;
         this._notifBadge.visible = false;
-        if (app?.get_icon()) {
-            image.set({ gicon: app.get_icon(), icon_size: 44 });
+        if (logo) {
+            image.set({ gicon: logo, icon_size: 44 });
         } else {
             bin.add_style_class_name('di-glyph');
-            const gicon = notification.gicon ??
+            const gicon = picture ??
                 (viaBrowser ? glyph('web-browser-symbolic') : notification.source.getIcon());
             image.set({ gicon, icon_size: 22 });
         }
@@ -3983,8 +3980,21 @@ class Island extends St.Widget {
 
     _resolveImagePath(gicon, onAsyncReady) {
         try {
-            if (gicon instanceof Gio.FileIcon)
-                return gicon.get_file().get_path();
+            if (gicon instanceof Gio.FileIcon) {
+                const source = gicon.get_file(), path = source.get_path();
+                if (!path?.startsWith(`${GLib.get_tmp_dir()}/`))
+                    return path;
+                // Chrome deletes its temporary picture with the notification, so keep a copy.
+                source.load_bytes_async(this._cancellable, (file, res) => {
+                    try {
+                        const [bytes] = file.load_bytes_finish(res);
+                        const copy = this._resolveImagePath(new Gio.BytesIcon({ bytes }), onAsyncReady);
+                        if (copy)
+                            onAsyncReady(copy);
+                    } catch (_e) {}
+                });
+                return null;
+            }
             if (gicon instanceof Gio.BytesIcon) {
                 const gbytes = gicon.get_bytes();
                 const sum = GLib.compute_checksum_for_bytes(GLib.ChecksumType.MD5, gbytes);
@@ -4614,7 +4624,7 @@ class Island extends St.Widget {
 
     _applyArt(path) {
         this._artPath = path;
-        const css = path ? `background-image: url("${path.replace(/"/g, '\\"')}");` : null;
+        const css = path ? pictureStyle(path) : null;
         const paint = bin => {
             bin.set_style(css);
             bin.child.visible = !path;

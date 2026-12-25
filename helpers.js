@@ -433,6 +433,43 @@ function mediaSite({ title = '', artist = '', url = '', windowTitles = [] }) {
     return null;
 }
 
+// Notification bodies are markup: drop the tags, then turn entities back into characters.
+// &amp; goes last, so an escaped "&amp;lt;" stays the text "&lt;".
+function plainText(markup) {
+    return (markup ?? '').replace(/<[^>]*>/g, '')
+        .replace(/&#(?:x([0-9a-f]+)|(\d+));/gi, (m, hex, dec) => {
+            const code = hex ? parseInt(hex, 16) : Number(dec);
+            return code <= 0x10ffff ? String.fromCodePoint(code) : m;
+        })
+        .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+        .replace(/&amp;/g, '&');
+}
+
+// Sites that send web notifications: domain (and everything under it) -> name. The logo is
+// icons/sites/<name in lower case, letters and digits only>.svg.
+const SITES = {
+    'mail.google.com': 'Gmail', 'calendar.google.com': 'Google Calendar',
+    'chat.google.com': 'Google Chat', 'meet.google.com': 'Google Meet',
+    'whatsapp.com': 'WhatsApp', 'telegram.org': 'Telegram', 't.me': 'Telegram',
+    'instagram.com': 'Instagram', 'messenger.com': 'Messenger', 'facebook.com': 'Facebook',
+    'x.com': 'X', 'twitter.com': 'X', 'tiktok.com': 'TikTok', 'snapchat.com': 'Snapchat',
+    'reddit.com': 'Reddit', 'linkedin.com': 'LinkedIn', 'discord.com': 'Discord', 'slack.com': 'Slack',
+    'teams.microsoft.com': 'Teams', 'teams.live.com': 'Teams', 'teams.cloud.microsoft': 'Teams',
+    'outlook.office.com': 'Outlook', 'outlook.office365.com': 'Outlook', 'outlook.live.com': 'Outlook',
+    'outlook.cloud.microsoft': 'Outlook', 'zoom.us': 'Zoom',
+    'github.com': 'GitHub', 'notion.so': 'Notion', 'notion.com': 'Notion', 'trello.com': 'Trello',
+    'atlassian.net': 'Jira', 'figma.com': 'Figma',
+    'music.youtube.com': 'YouTube Music', 'youtube.com': 'YouTube', 'twitch.tv': 'Twitch',
+    'spotify.com': 'Spotify', 'soundcloud.com': 'SoundCloud',
+};
+
+// Only the real domain earns a name and logo: slack.com.example.net stays slack.com.example.net.
+function siteName(line) {
+    const host = line.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split(/[/:]/)[0];
+    const domain = Object.keys(SITES).find(d => host === d || host.endsWith(`.${d}`));
+    return domain ? SITES[domain] : host;
+}
+
 // Companion eye moods, as fractions of the eye's height: how far each lid rests over the eye (a smile
 // raises the lower one); asymmetry makes the two upper lids differ.
 var EYE_MOODS = {
@@ -508,6 +545,9 @@ if (typeof module !== 'undefined' && module.exports) {
         THEMES,
         THEME_ORDER,
         mediaSite,
+        plainText,
+        SITES,
+        siteName,
         EYE_MOODS,
         EYE_MOOD_ORDER,
         resolveEyeMood,

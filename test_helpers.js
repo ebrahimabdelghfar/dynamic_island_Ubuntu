@@ -2,6 +2,23 @@
 const assert = require('assert');
 const h = require('./helpers.js');
 
+// Notification text
+assert.strictEqual(h.plainText('<b>It&#39;s</b> 1 &amp; &lt;really&gt; &quot;ok&quot; &#x1F44D;'), 'It\'s 1 & <really> "ok" 👍');
+assert.strictEqual(h.plainText('&amp;lt; &#99999999;'), '&lt; &#99999999;');
+assert.strictEqual(h.plainText(null), '');
+
+// Web notification senders
+for (const [line, name] of [
+    ['mail.google.com', 'Gmail'], ['www.instagram.com', 'Instagram'], ['https://web.whatsapp.com/', 'WhatsApp'],
+    ['app.slack.com', 'Slack'], ['music.youtube.com', 'YouTube Music'], ['x.com', 'X'], ['netflix.com:443', 'netflix.com'],
+    ['slack.com.example.net', 'slack.com.example.net'], ['notslack.com', 'notslack.com'],
+])
+    assert.strictEqual(h.siteName(line), name);
+for (const name of Object.values(h.SITES)) {
+    const file = `${name.toLowerCase().replace(/\W/g, '')}.svg`;
+    assert.ok(require('fs').existsSync(`${__dirname}/icons/sites/${file}`), `no logo for ${name}`);
+}
+
 // Math parser
 assert.strictEqual(h.evalMathExpr('(1500 - 200) * 15%'), '195');
 assert.strictEqual(h.evalMathExpr('(1500 - 200) × 15% ='), '195');

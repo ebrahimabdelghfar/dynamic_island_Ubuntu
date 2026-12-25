@@ -630,4 +630,5 @@
 .di-notif-scroll { max-height: 196px; }
 .di-notif-row-text { spacing: 1px; }
 .di-notif-row-icon { icon-size: 26px; }
+.di-notif-row-picture { width: 26px; height: 26px; border-radius: 13px; background-size: cover; }
 .di-notif-row-line { max-width: 380px; }

@@ -90,7 +90,7 @@ The tab icons are live. The sun on Prayer sits where the sun is now, Focus shows
     <td valign="top">
       <img src="screenshots/notifs.jpg" alt="Alerts tab listing three notifications" width="100%">
       <h3>Alerts</h3>
-      Your last 30 notifications. Click one to open it, dismiss it, or clear them all, in GNOME's tray too.
+      Your last 30 notifications. Web ones carry their site's logo, such as WhatsApp, Gmail or Instagram, not the browser's. Click one to open it, dismiss it, or clear them all, in GNOME's tray too.
     </td>
     <td valign="top">
       <img src="screenshots/system.jpg" alt="System tab with CPU, GPU, RAM, power, privacy and the theme picker" width="100%">
